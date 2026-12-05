@@ -1,0 +1,179 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- Mesmo sistema visual do LenoShot -->
+  <Styles.Resources>
+    <SolidColorBrush x:Key="Accent" Color="#0078D4" />
+    <SolidColorBrush x:Key="AccentHover" Color="#268CDA" />
+    <SolidColorBrush x:Key="AccentSoft" Color="#2E0078D4" />
+    <SolidColorBrush x:Key="AccentText" Color="#66AEE5" />
+  </Styles.Resources>
+
+  <!-- Tipografia fina, estilo macOS -->
+  <Style Selector="TextBlock">
+    <Setter Property="FontWeight" Value="Light" />
+  </Style>
+  <Style Selector="ToolTip">
+    <Setter Property="FontWeight" Value="Light" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+
+  <Style Selector="TextBlock.h1">
+    <Setter Property="FontSize" Value="20" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="#F5F5F7" />
+  </Style>
+  <Style Selector="TextBlock.subtitle">
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="Foreground" Value="#8E8E93" />
+  </Style>
+  <Style Selector="TextBlock.section">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="Foreground" Value="#8E8E93" />
+    <Setter Property="Margin" Value="12,0,0,6" />
+  </Style>
+  <Style Selector="TextBlock.label">
+    <Setter Property="FontSize" Value="13.5" />
+    <Setter Property="Foreground" Value="#F5F5F7" />
+  </Style>
+  <Style Selector="TextBlock.hint">
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="Foreground" Value="#8E8E93" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+
+  <!-- Grupos (cartões) -->
+  <Style Selector="Border.group">
+    <Setter Property="Background" Value="#1D1D20" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="BorderBrush" Value="#14FFFFFF" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+
+  <!-- Botões em pílula -->
+  <Style Selector="Button.pill">
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="13,0" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="Light" />
+    <Setter Property="Background" Value="#26262A" />
+    <Setter Property="Foreground" Value="#F5F5F7" />
+    <Setter Property="MinWidth" Value="80" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.pill:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#303035" />
+    <Setter Property="Foreground" Value="#F5F5F7" />
+  </Style>
+  <Style Selector="Button.pill.primary">
+    <Setter Property="Background" Value="{DynamicResource Accent}" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.pill.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AccentHover}" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.pill:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#1D1D20" />
+    <Setter Property="Foreground" Value="#59EDEDF0" />
+  </Style>
+
+  <Style Selector="Button.pill.danger">
+    <Setter Property="Background" Value="#C42B1C" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.pill.danger:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#D9442F" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Border.group.warn">
+    <Setter Property="Background" Value="#1FFFB340" />
+    <Setter Property="BorderBrush" Value="#40FFB340" />
+  </Style>
+
+  <!-- Botão "Entrar com a Microsoft" (padrão escuro da Microsoft) -->
+  <Style Selector="Button.ms">
+    <Setter Property="Background" Value="#2F2F2F" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="BorderBrush" Value="#5E5E5E" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Height" Value="44" />
+    <Setter Property="Padding" Value="18,0" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.ms:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#3A3A3A" />
+    <Setter Property="BorderBrush" Value="#707070" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+
+  <!-- Botão de ícone -->
+  <Style Selector="Button.tool">
+    <Setter Property="Width" Value="30" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="#A1A1A6" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.tool:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="#17FFFFFF" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+
+  <Style Selector="Button.tool:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="#59EDEDF0" />
+  </Style>
+
+  <!-- Campo de texto plano -->
+  <Style Selector="TextBox">
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Background" Value="#26262A" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="FontWeight" Value="Light" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Padding" Value="12,0" />
+  </Style>
+  <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="#303035" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="#26262A" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+
+  <Style Selector="ToggleSwitch">
+    <Setter Property="OnContent" Value="" />
+    <Setter Property="OffContent" Value="" />
+    <Setter Property="MinWidth" Value="0" />
+  </Style>
+
+  <!-- Árvore de pastas -->
+  <Style Selector="TreeViewItem">
+    <Setter Property="FontWeight" Value="Light" />
+    <Setter Property="MinHeight" Value="30" />
+  </Style>
+  <Style Selector="TreeViewItem /template/ Border#PART_LayoutRoot">
+    <Setter Property="CornerRadius" Value="7" />
+  </Style>
+  <Style Selector="TreeViewItem:pointerover /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="#17FFFFFF" />
+  </Style>
+  <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot, TreeViewItem:selected:pointerover /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="CheckBox">
+    <Setter Property="MinHeight" Value="0" />
+  </Style>
+</Styles>

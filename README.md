@@ -1,0 +1,94 @@
+# LenoDrive
+
+Cliente **não oficial** do OneDrive para Ubuntu e outras distribuições Linux. Entra com a sua conta Microsoft pessoal e mantém pastas do OneDrive sincronizadas com uma pasta do computador, nos dois sentidos.
+
+Feito com [Avalonia](https://avaloniaui.net/) 12 e .NET 11, compilado com Native AOT (inicia rápido e usa pouca memória).
+
+> **Projeto não oficial.** O LenoDrive não é afiliado, patrocinado nem endossado pela Microsoft. OneDrive e Microsoft são marcas registradas da Microsoft Corporation.
+
+> **Beta.** A sincronização ainda está em fase inicial. Mantenha um backup dos arquivos importantes.
+
+## Recursos
+
+- **Login com a conta Microsoft** pelo navegador. O app nunca vê a sua senha.
+- **Sincronização bidirecional:** o que muda no computador sobe, o que muda na nuvem desce.
+- **Escolha o que sincronizar:** a pasta local e quais pastas da nuvem entram. Arquivos soltos na raiz também sincronizam.
+- **Conflitos sem perda:** se o mesmo arquivo mudar nos dois lados, as duas versões ficam (a local é renomeada para `nome (conflito).ext`).
+- **Exclusões seguras:** o que é apagado vai para a lixeira (do sistema ou do OneDrive), nunca é apagado de vez. Muitas exclusões de uma vez pedem confirmação.
+- **Progresso** do arquivo atual, com tamanho e itens restantes.
+- **Fica na bandeja,** com status no ícone (sincronizando, erro) e sincronização automática a cada 5 minutos ou quando algo muda na pasta.
+
+## Requisitos
+
+- Linux x64 com ambiente gráfico (testado no Zorin OS 18, baseado no Ubuntu 24.04).
+- Conta Microsoft **pessoal** (Outlook, Hotmail, Live). Contas corporativas e escolares não são suportadas.
+- Para mostrar o ícone na bandeja no GNOME: extensão *AppIndicator* (já ativa no Zorin e no Ubuntu).
+
+## Compilar e executar
+
+Requer o [.NET 11 SDK](https://dotnet.microsoft.com/download), além de `clang` e `zlib1g-dev` para o Native AOT:
+
+```bash
+sudo apt install clang zlib1g-dev
+dotnet publish -c Release -o publish
+./publish/lenodrive
+```
+
+A pasta `publish/` contém o executável `lenodrive` e as bibliotecas `libSkiaSharp.so` e `libHarfBuzzSharp.so`, que precisam ficar ao lado dele.
+
+Para desenvolver (sem AOT): `dotnet run`.
+
+## Primeiro uso
+
+1. Clique em **Entrar com a Microsoft** e faça o login no navegador que abrir.
+2. Escolha a **pasta local** (padrão: `~/OneDrive`).
+3. Marque as **pastas da nuvem** que quer sincronizar.
+
+A sincronização começa sozinha. Fechar a janela deixa o app rodando na bandeja; para encerrar, use **Sair** no menu do ícone.
+
+## Como a sincronização decide
+
+A cada rodada, o LenoDrive compara três coisas: como está o computador, como está a nuvem e como estava tudo no fim da última sincronização.
+
+| Situação | O que acontece |
+|---|---|
+| Mudou só no computador | Envia para a nuvem |
+| Mudou só na nuvem | Baixa para o computador |
+| Mudou nos dois lados, com conteúdo igual | Nada |
+| Mudou nos dois lados, com conteúdo diferente | Mantém as duas versões (`nome (conflito).ext`) |
+| Apagado de um lado, modificado do outro | A modificação vence e o arquivo volta |
+| Apagado de um lado, sem mudanças do outro | Apaga do outro lado (vai para a lixeira) |
+
+Se mais de 100 itens forem ser apagados de uma vez, nada é apagado até você escolher **Confirmar exclusões** ou **Restaurar**.
+
+## Arquivos do app
+
+| Arquivo | Conteúdo |
+|---|---|
+| `~/.config/lenodrive/settings.json` | Pasta local, pastas selecionadas, sincronização automática |
+| `~/.config/lenodrive/token.json` | Token de acesso (permissão 600, só o seu usuário lê) |
+| `~/.local/state/lenodrive/sync-state.json` | Estado da última sincronização |
+
+Para começar do zero, saia do app e apague essas pastas. Seus arquivos não são afetados.
+
+## Usar o seu próprio registro de app (opcional)
+
+O LenoDrive já vem com um *Client ID* registrado no Microsoft Entra. Ele não é segredo: só identifica o app para a Microsoft, e cada pessoa entra com a própria conta.
+
+Se preferir usar o seu:
+
+1. Em [portal.azure.com](https://portal.azure.com), abra **Registros de aplicativo** → **Novo registro**.
+2. Em *Tipos de conta*, escolha **Somente contas pessoais**.
+3. Em *URI de redirecionamento*, escolha **Cliente público/nativo** e digite `http://localhost`.
+4. Copie o **ID do aplicativo (cliente)** e coloque em `ClientId` no `~/.config/lenodrive/settings.json`.
+
+## Limitações conhecidas
+
+- A cada rodada, as pastas selecionadas são listadas inteiras na nuvem. Com muitos milhares de arquivos isso fica lento.
+- O token fica em arquivo protegido, ainda não no chaveiro do sistema.
+- Nomes que diferem só em maiúsculas/minúsculas (permitidos no Linux, não no OneDrive) não são tratados.
+- O status não aparece no gerenciador de arquivos, só no app e na bandeja.
+
+## Licença
+
+[MIT](LICENSE)

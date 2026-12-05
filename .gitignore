@@ -1,0 +1,18 @@
+# Build
+bin/
+obj/
+publish/
+dist/
+
+# IDE / local
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+.claude/
+
+# OS
+.DS_Store
+Thumbs.db

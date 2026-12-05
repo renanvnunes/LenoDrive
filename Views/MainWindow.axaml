@@ -1,0 +1,175 @@
+<c:ChromeWindow xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="using:LenoDrive.Controls"
+        xmlns:vm="using:LenoDrive.ViewModels"
+        x:Class="LenoDrive.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="LenoDrive"
+        Width="1000" Height="700" MinWidth="760" MinHeight="520"
+        WindowStartupLocation="CenterScreen">
+
+  <Panel>
+
+  <!-- Boas-vindas (primeiro acesso / desconectado) -->
+  <Grid IsVisible="{Binding IsSignedOut}" RowDefinitions="*,Auto,*" Margin="24,0,24,40">
+    <StackPanel Grid.Row="1" HorizontalAlignment="Center" Spacing="0" MaxWidth="420">
+      <Image x:Name="WelcomeIconImage" Width="96" Height="96" Margin="0,0,0,18" />
+      <TextBlock Classes="h1" Text="Bem-vindo ao LenoDrive" HorizontalAlignment="Center" FontSize="24" />
+      <TextBlock Classes="subtitle" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,8,0,28"
+                 Text="Sincronize as pastas do seu OneDrive com este computador." />
+
+      <!-- Botão no padrão "Entrar com a Microsoft" -->
+      <Button Classes="ms" HorizontalAlignment="Center" Command="{Binding SignInCommand}" IsVisible="{Binding !IsBusy}">
+        <StackPanel Orientation="Horizontal" Spacing="12">
+          <Grid Width="18" Height="18" ColumnDefinitions="*,2,*" RowDefinitions="*,2,*">
+            <Rectangle Fill="#F25022" />
+            <Rectangle Grid.Column="2" Fill="#7FBA00" />
+            <Rectangle Grid.Row="2" Fill="#00A4EF" />
+            <Rectangle Grid.Row="2" Grid.Column="2" Fill="#FFB900" />
+          </Grid>
+          <TextBlock Text="Entrar com a Microsoft" FontWeight="Normal" FontSize="14" VerticalAlignment="Center" />
+        </StackPanel>
+      </Button>
+
+      <!-- Aguardando o navegador -->
+      <StackPanel IsVisible="{Binding IsBusy}" HorizontalAlignment="Center" Spacing="14">
+        <ProgressBar IsIndeterminate="True" Width="180" MinWidth="0" />
+        <TextBlock Classes="subtitle" HorizontalAlignment="Center" Text="Continue o login no navegador que abriu…" />
+        <Button Classes="pill" Content="Cancelar" HorizontalAlignment="Center" Command="{Binding CancelSignInCommand}" />
+      </StackPanel>
+
+      <TextBlock Text="{Binding SignInError}" IsVisible="{Binding SignInError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                 Foreground="#FF6B5E" FontSize="12.5" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" Margin="0,18,0,0" />
+      <TextBlock Classes="hint" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,28,0,0"
+                 Text="Funciona com contas pessoais da Microsoft (Outlook, Hotmail, Live)." />
+    </StackPanel>
+  </Grid>
+
+  <!-- App (conectado) -->
+  <Grid IsVisible="{Binding IsSignedIn}" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="24,6,24,20">
+
+    <!-- Cabeçalho -->
+    <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,22">
+      <StackPanel Orientation="Horizontal" Spacing="14">
+        <Image x:Name="AppIconImage" Width="44" Height="44" />
+        <StackPanel VerticalAlignment="Center" Spacing="2">
+          <TextBlock Classes="h1" Text="LenoDrive" />
+          <TextBlock Classes="subtitle" Text="{Binding AccountText}" />
+        </StackPanel>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Button Classes="pill" Content="Sair" Command="{Binding SignOutCommand}" IsVisible="{Binding IsSignedIn}" />
+      </StackPanel>
+    </Grid>
+
+    <!-- Pasta local -->
+    <StackPanel Grid.Row="2" Margin="0,0,0,22">
+      <TextBlock Classes="section" Text="PASTA LOCAL" />
+      <Border Classes="group">
+        <Grid ColumnDefinitions="*,Auto" Margin="14,10" MinHeight="36">
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Classes="label" Text="{Binding LocalRoot}" TextTrimming="CharacterEllipsis" />
+            <TextBlock Classes="hint" Text="Onde os arquivos ficam no seu computador" />
+          </StackPanel>
+          <Button Grid.Column="1" Classes="pill" Content="Escolher…" VerticalAlignment="Center"
+                  Click="ChooseLocalFolder_Click" />
+        </Grid>
+      </Border>
+    </StackPanel>
+
+    <!-- Exclusões aguardando confirmação -->
+    <Border Grid.Row="3" Classes="group warn" Margin="0,0,0,22" Padding="14,12" IsVisible="{Binding HasBlockedDeletes}">
+      <Grid ColumnDefinitions="Auto,*,Auto" >
+        <TextBlock Text="⚠" FontSize="16" Foreground="#FFB340" VerticalAlignment="Center" Margin="0,0,12,0" />
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+          <TextBlock Classes="label" Text="Exclusões aguardando confirmação" />
+          <TextBlock Classes="hint" Text="{Binding BlockedText}" />
+        </StackPanel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="12,0,0,0">
+          <Button Classes="pill" Content="Restaurar" Command="{Binding RestoreDeletedCommand}" IsEnabled="{Binding IsIdle}"
+                  ToolTip.Tip="Traz os itens de volta do lado onde ainda existem" />
+          <Button Classes="pill danger" Content="Confirmar exclusões" Command="{Binding ConfirmDeletesCommand}" IsEnabled="{Binding IsIdle}"
+                  ToolTip.Tip="Apaga também do outro lado (vai para a lixeira)" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Pastas da nuvem + atividade -->
+    <Grid Grid.Row="4" ColumnDefinitions="*,16,*">
+      <DockPanel>
+        <Grid DockPanel.Dock="Top" Height="32" ColumnDefinitions="*,Auto">
+          <TextBlock Classes="section" Text="PASTAS DA NUVEM" VerticalAlignment="Bottom" />
+          <Button Grid.Column="1" Classes="tool" ToolTip.Tip="Recarregar" Margin="0,0,4,2"
+                  Command="{Binding RefreshFoldersCommand}" IsEnabled="{Binding IsSignedIn}">
+            <Path Data="M9.5,3.5 A4.5,4.5 0 1 0 10,7 M9.5,0.5 V3.5 H6.5" Stroke="{Binding $parent[Button].Foreground}"
+                  StrokeThickness="1.3" StrokeLineCap="Round" StrokeJoin="Round" Width="12" Height="12" Stretch="None" />
+          </Button>
+        </Grid>
+        <Border Classes="group">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Bottom" Classes="hint" Margin="14,8,14,12" Text="{Binding SelectionText}" />
+            <TreeView ItemsSource="{Binding Folders}" Margin="6,6,6,0">
+              <TreeView.Styles>
+                <Style Selector="TreeViewItem" x:DataType="vm:FolderNode">
+                  <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                </Style>
+              </TreeView.Styles>
+              <TreeView.ItemTemplate>
+                <TreeDataTemplate DataType="vm:FolderNode" ItemsSource="{Binding Children}">
+                  <StackPanel Orientation="Horizontal" Spacing="4">
+                    <CheckBox IsChecked="{Binding IsChecked}" IsEnabled="{Binding CanToggle}"
+                              IsVisible="{Binding ShowCheckBox}" />
+                    <TextBlock Text="{Binding Name}" FontSize="13.5" Foreground="#F5F5F7" VerticalAlignment="Center" />
+                  </StackPanel>
+                </TreeDataTemplate>
+              </TreeView.ItemTemplate>
+            </TreeView>
+          </DockPanel>
+        </Border>
+      </DockPanel>
+
+      <DockPanel Grid.Column="2">
+        <Grid DockPanel.Dock="Top" Height="32">
+          <TextBlock Classes="section" Text="ATIVIDADE" VerticalAlignment="Bottom" />
+        </Grid>
+        <Border Classes="group">
+          <ListBox ItemsSource="{Binding LogLines}" Background="Transparent" Margin="4">
+            <ListBox.Styles>
+              <Style Selector="ListBoxItem">
+                <Setter Property="Padding" Value="10,4" />
+                <Setter Property="MinHeight" Value="0" />
+              </Style>
+              <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter, ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+                <Setter Property="Background" Value="Transparent" />
+              </Style>
+            </ListBox.Styles>
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <SelectableTextBlock Text="{Binding}" FontSize="12" FontWeight="Light" Foreground="#C7C7CC" TextWrapping="Wrap" />
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Border>
+      </DockPanel>
+    </Grid>
+
+    <!-- Rodapé -->
+    <Grid Grid.Row="5" ColumnDefinitions="*,Auto,Auto" Margin="0,18,0,0">
+      <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+        <ProgressBar Width="140" MinWidth="0" Maximum="100" Value="{Binding ProgressPercent}"
+                     IsIndeterminate="{Binding !HasTransfer}" IsVisible="{Binding IsSyncing}" />
+        <TextBlock Classes="subtitle" Text="{Binding StatusText}" VerticalAlignment="Center" />
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" Margin="0,0,16,0" VerticalAlignment="Center">
+        <TextBlock Classes="label" Text="Sincronizar automaticamente" VerticalAlignment="Center" />
+        <ToggleSwitch IsChecked="{Binding AutoSync}" VerticalAlignment="Center" />
+      </StackPanel>
+      <Panel Grid.Column="2">
+        <Button Classes="pill primary" Content="Sincronizar agora" Command="{Binding SyncNowCommand}"
+                IsVisible="{Binding IsIdle}" IsEnabled="{Binding IsSignedIn}" />
+        <Button Classes="pill" Content="Cancelar" Command="{Binding CancelSyncCommand}" IsVisible="{Binding IsSyncing}" />
+      </Panel>
+    </Grid>
+  </Grid>
+  </Panel>
+</c:ChromeWindow>

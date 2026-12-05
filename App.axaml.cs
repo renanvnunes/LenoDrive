@@ -1,0 +1,104 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Markup.Xaml;
+using LenoDrive.Services;
+using LenoDrive.ViewModels;
+using LenoDrive.Views;
+
+namespace LenoDrive;
+
+public partial class App : Application
+{
+    private MainWindow? _window;
+    private MainViewModel? _vm;
+
+    /// <summary>Quando falso, fechar a janela só a esconde (o app continua na bandeja).</summary>
+    public static bool IsQuitting { get; private set; }
+
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+    }
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            _vm = new MainViewModel();
+            _window = new MainWindow { DataContext = _vm };
+            desktop.MainWindow = _window;
+            CreateTrayIcon(desktop);
+        }
+
+        base.OnFrameworkInitializationCompleted();
+    }
+
+    private void CreateTrayIcon(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        var open = new NativeMenuItem("Abrir");
+        open.Click += (_, _) => ShowWindow();
+
+        var sync = new NativeMenuItem("Sincronizar agora");
+        sync.Click += (_, _) => _vm?.SyncNowCommand.Execute(null);
+
+        var quit = new NativeMenuItem("Sair");
+        quit.Click += (_, _) =>
+        {
+            IsQuitting = true;
+            _vm?.CancelSyncCommand.Execute(null);
+            desktop.Shutdown();
+        };
+
+        // Linha de status no topo do menu (só informativa)
+        var status = new NativeMenuItem("LenoDrive") { IsEnabled = false };
+
+        var menu = new NativeMenu();
+        menu.Items.Add(status);
+        menu.Items.Add(new NativeMenuItemSeparator());
+        menu.Items.Add(open);
+        menu.Items.Add(sync);
+        menu.Items.Add(new NativeMenuItemSeparator());
+        menu.Items.Add(quit);
+
+        // Ícones pré-gerados para cada estado (trocar o ícone não redesenha nada).
+        var icons = Enum.GetValues<SyncStatus>().ToDictionary(s => s, s => AppIcon.Create(64, s));
+
+        var tray = new TrayIcon
+        {
+            Icon = icons[SyncStatus.Idle],
+            ToolTipText = "LenoDrive",
+            Menu = menu,
+        };
+        tray.Clicked += (_, _) => ShowWindow();
+
+        // Ícone, tooltip e menu acompanham o status da sincronização.
+        var vm = _vm!;
+        void Update()
+        {
+            tray.Icon = icons[vm.Status];
+            var text = string.IsNullOrEmpty(vm.StatusText) ? "LenoDrive" : vm.StatusText;
+            tray.ToolTipText = $"LenoDrive — {text}";
+            status.Header = text;
+            sync.IsEnabled = vm.IsSignedIn && !vm.IsSyncing;
+        }
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(MainViewModel.StatusText) or nameof(MainViewModel.IsSyncing)
+                or nameof(MainViewModel.Status) or nameof(MainViewModel.IsSignedIn))
+                Update();
+        };
+        Update();
+
+        TrayIcon.SetIcons(this, [tray]);
+    }
+
+    private void ShowWindow()
+    {
+        if (_window is null) return;
+        _window.Show();
+        _window.WindowState = WindowState.Normal;
+        _window.Activate();
+    }
+}
