@@ -21,6 +21,20 @@ sealed class Program
             return 0;
         }
 
+        // Usado pelo empacotamento: gera os ícones do tema hicolor e sai.
+        // lenodrive --export-icons /usr/share/icons/hicolor
+        if (args is ["--export-icons", var hicolor])
+        {
+            BuildAvaloniaApp().SetupWithoutStarting();
+            foreach (var size in new[] { 16, 22, 24, 32, 48, 64, 128, 256, 512 })
+            {
+                var dir = Path.Combine(hicolor, $"{size}x{size}", "apps");
+                Directory.CreateDirectory(dir);
+                LenoDrive.Services.AppIcon.Export(Path.Combine(dir, "lenodrive.png"), size);
+            }
+            return 0;
+        }
+
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

@@ -6,6 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>lenodrive</AssemblyName>
+    <Version>0.1.0</Version>
+    <Authors>Renan Nunes</Authors>
+    <Product>LenoDrive</Product>
     <RootNamespace>LenoDrive</RootNamespace>
 
     <!-- Native AOT -->

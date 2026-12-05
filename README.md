@@ -24,19 +24,42 @@ Feito com [Avalonia](https://avaloniaui.net/) 12 e .NET 11, compilado com Native
 - Conta Microsoft **pessoal** (Outlook, Hotmail, Live). Contas corporativas e escolares não são suportadas.
 - Para mostrar o ícone na bandeja no GNOME: extensão *AppIndicator* (já ativa no Zorin e no Ubuntu).
 
-## Compilar e executar
+## Instalação
 
-Requer o [.NET 11 SDK](https://dotnet.microsoft.com/download), além de `clang` e `zlib1g-dev` para o Native AOT:
+Baixe o `.deb` da [última release](../../releases/latest) e instale:
+
+```bash
+sudo apt install ./lenodrive_*_amd64.deb
+```
+
+O LenoDrive aparece no menu de aplicativos. Para remover: `sudo apt remove lenodrive`.
+
+## Compilar
+
+Requer o [.NET 11 SDK](https://dotnet.microsoft.com/download), além de `clang` e `zlib1g-dev` para o Native AOT.
+
+Gerar o pacote `.deb` (sai em `dist/`):
 
 ```bash
 sudo apt install clang zlib1g-dev
+packaging/build-deb.sh
+sudo apt install ./dist/lenodrive_*_amd64.deb
+```
+
+Só compilar e rodar, sem instalar:
+
+```bash
 dotnet publish -c Release -o publish
 ./publish/lenodrive
 ```
 
-A pasta `publish/` contém o executável `lenodrive` e as bibliotecas `libSkiaSharp.so` e `libHarfBuzzSharp.so`, que precisam ficar ao lado dele.
+O executável precisa das bibliotecas `libSkiaSharp.so` e `libHarfBuzzSharp.so` ao lado dele. Para desenvolver (sem AOT): `dotnet run`.
 
-Para desenvolver (sem AOT): `dotnet run`.
+## Releases
+
+O workflow [`build.yml`](.github/workflows/build.yml) gera o `.deb` a cada push e pull request. Num push na `main` em que o `<Version>` do [`LenoDrive.csproj`](LenoDrive.csproj) mudou, ele cria a tag `v<versão>` e publica a release com o `.deb` e o `SHA256SUMS`. Push sem mudar a versão não publica nada.
+
+Para lançar uma versão: aumente o `<Version>` no csproj e faça o push (ou o merge) na `main`.
 
 ## Primeiro uso
 
