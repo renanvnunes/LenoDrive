@@ -237,9 +237,21 @@ public sealed class SyncEngine(GraphClient graph)
             // Fase 2: exclusões, de filhos para pais.
             if (pendingDeletes.Count > 0) ctx.Phase = SyncPhase.Deleting;
             Emit(ctx, force: true);
+            // O OneDrive (e o Windows) não diferencia maiúsculas: renomear só a caixa não pode virar exclusão.
+            var localNames = new HashSet<string>(local.Keys, StringComparer.OrdinalIgnoreCase);
+            var remoteNames = new HashSet<string>(remote.Keys, StringComparer.OrdinalIgnoreCase);
             foreach (var (path, isLocal) in pendingDeletes.OrderByDescending(d => d.Path, StringComparer.Ordinal))
             {
                 ct.ThrowIfCancellationRequested();
+                var renamedCase = isLocal
+                    ? OperatingSystem.IsWindows() && remoteNames.Contains(path)
+                    : localNames.Contains(path);
+                if (renamedCase)
+                {
+                    state.Entries.Remove(path);
+                    pending.Remove(path);
+                    continue;
+                }
                 try
                 {
                     await DeleteAsync(ctx, path, isLocal, ct);
@@ -575,6 +587,9 @@ public sealed class SyncEngine(GraphClient graph)
         var name = path[(path.LastIndexOf('/') + 1)..];
         return name.EndsWith(".odpart", StringComparison.Ordinal)
                || name.EndsWith('~')
+               || name.StartsWith("~$", StringComparison.Ordinal) // temporário do Office
+               || name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)
+               || name.Equals("Thumbs.db", StringComparison.OrdinalIgnoreCase)
                || name.StartsWith(".~lock.", StringComparison.Ordinal)
                || name.StartsWith(".goutputstream-", StringComparison.Ordinal)
                || name.EndsWith(".partial", StringComparison.Ordinal)

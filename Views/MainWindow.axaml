@@ -62,7 +62,7 @@
         <Button Classes="pill" Content="Buscar atualizações" Command="{Binding SearchUpdateCommand}"
                 IsVisible="{Binding !HasUpdate}" />
         <Button Classes="pill primary" Content="{Binding UpdateText}" IsVisible="{Binding HasUpdate}"
-                Command="{Binding OpenUpdateCommand}" />
+                Command="{Binding InstallUpdateCommand}" IsEnabled="{Binding IsNotUpdating}" />
         <Button Classes="pill" Content="Sair" Command="{Binding SignOutCommand}" IsVisible="{Binding IsSignedIn}" />
       </StackPanel>
     </Grid>

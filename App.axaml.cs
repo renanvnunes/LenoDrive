@@ -17,6 +17,13 @@ public partial class App : Application
     /// <summary>Quando falso, fechar a janela só a esconde (o app continua na bandeja).</summary>
     public static bool IsQuitting { get; private set; }
 
+    /// <summary>Encerra o app de verdade (fechar a janela só a esconde).</summary>
+    public static void Quit()
+    {
+        IsQuitting = true;
+        (Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+    }
+
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -32,6 +39,7 @@ public partial class App : Application
             // Iniciado com o sistema: fica só na bandeja.
             if (desktop.Args?.Contains("--background") != true)
                 desktop.MainWindow = _window;
+            SingleInstance.QuitRequested += () => Dispatcher.UIThread.Post(Quit);
             SingleInstance.ShowRequested += () => Dispatcher.UIThread.Post(ShowWindow);
             CreateTrayIcon(desktop);
         }

@@ -16,6 +16,15 @@ public static class AppPaths
 
     private static string Resolve(string envVar, string fallback)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            var windows = envVar == "XDG_CONFIG_HOME"
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LenoDrive")
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LenoDrive", "state");
+            Directory.CreateDirectory(windows);
+            return windows;
+        }
+
         var baseDir = Environment.GetEnvironmentVariable(envVar);
         if (string.IsNullOrWhiteSpace(baseDir))
             baseDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), fallback);

@@ -31,6 +31,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
     private readonly Queue<(TimeSpan At, long Bytes)> _samples = new();
     private SyncProgress? _last;
     private string _lastNotice = "";
+    private UpdateInfo? _update;
 
     public MainViewModel()
     {
@@ -151,8 +152,14 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
 
     // Nova versão
     [ObservableProperty] public partial bool HasUpdate { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNotUpdating))]
+    public partial bool IsUpdating { get; set; }
+
+    public bool IsNotUpdating => !IsUpdating;
     [ObservableProperty] public partial string UpdateText { get; set; } = "";
-    public string VersionText { get; } = $"Versão {UpdateChecker.CurrentVersion}";
+    public string VersionText { get; } = $"Versão {UpdateService.CurrentVersion}";
 
     // Itens ignorados
     [ObservableProperty]
@@ -178,12 +185,13 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
 
     // ------------------------------------------------------------------ nova versão
 
-    private async Task<(bool Checked, string? Newer)> CheckUpdateAsync()
+    private async Task<(bool Checked, UpdateInfo? Newer)> CheckUpdateAsync()
     {
-        var result = await UpdateChecker.CheckAsync(_http);
-        if (result.Newer is { } version)
+        var result = await UpdateService.CheckAsync(_http);
+        if (result.Newer is { } update && !IsUpdating)
         {
-            UpdateText = $"Baixar versão {version}";
+            _update = update;
+            UpdateText = $"Atualizar para {update.Version}";
             HasUpdate = true;
         }
         return result;
@@ -195,12 +203,58 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
     {
         var (ok, newer) = await CheckUpdateAsync();
         AddLog(!ok ? "Não foi possível verificar atualizações."
-            : newer is null ? $"Você já está na versão mais recente ({UpdateChecker.CurrentVersion})."
-            : $"Nova versão disponível: {newer}.");
+            : newer is null ? $"Você já está na versão mais recente ({UpdateService.CurrentVersion})."
+            : $"Nova versão disponível: {newer.Version}.");
     }
 
+    /// <summary>Baixa, confere, instala e reabre o app.</summary>
     [RelayCommand]
-    private void OpenUpdate() => OpenExternal(UpdateChecker.DownloadPage);
+    private async Task InstallUpdateAsync()
+    {
+        if (_update is not { } update || IsUpdating) return;
+        if (!UpdateService.IsSystemInstall)
+        {
+            AddLog("Esta cópia não foi instalada pelo pacote; baixe a nova versão pela página aberta.");
+            OpenExternal(UpdateService.ReleasesPage);
+            return;
+        }
+
+        IsUpdating = true;
+        try
+        {
+            AddLog($"Baixando a versão {update.Version}…");
+            var deb = await UpdateService.DownloadAsync(_http, update,
+                percent => Dispatcher.UIThread.Post(() => { if (IsUpdating) UpdateText = $"Baixando… {percent}%"; }));
+
+            UpdateText = "Instalando…";
+            if (!await UpdateService.InstallAsync(deb))
+            {
+                AddLog(new LogEntry(LogKind.Error, "Atualização não instalada", "A instalação foi cancelada ou falhou."));
+                return;
+            }
+
+            // Encerra a rodada atual (o estado é salvo) antes de reabrir; a pausa do usuário não muda.
+            UpdateText = "Reiniciando…";
+            _timer.Stop();
+            _debounce.Stop();
+            _watcher?.Dispose();
+            _restartRequested = _rerunRequested = false;
+            _syncCts?.Cancel();
+            while (IsSyncing) await Task.Delay(100);
+
+            UpdateService.RestartAfterExit();
+            App.Quit();
+        }
+        catch (Exception e)
+        {
+            AddLog(new LogEntry(LogKind.Error, "Não foi possível atualizar", e.Message));
+        }
+        finally
+        {
+            IsUpdating = false;
+            UpdateText = $"Atualizar para {update.Version}";
+        }
+    }
 
     [RelayCommand]
     private void OpenFolder()
@@ -827,8 +881,9 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
                 // Mudanças só em itens ignorados (ex.: um build rodando) não disparam sincronização.
                 // Em renomeações vale o nome novo e o antigo.
                 var folders = _settings.SelectedFolders;
-                if (e.Name is not null && rules.Excludes(e.Name, folders)
-                    && (e is not RenamedEventArgs { OldName: { } old } || rules.Excludes(old, folders))) return;
+                bool Excluded(string name) => rules.Excludes(name.Replace(Path.DirectorySeparatorChar, '/'), folders);
+                if (e.Name is not null && Excluded(e.Name)
+                    && (e is not RenamedEventArgs { OldName: { } old } || Excluded(old))) return;
                 Dispatcher.UIThread.Post(() => { _debounce.Stop(); _debounce.Start(); });
             };
             _watcher.Changed += onChange;

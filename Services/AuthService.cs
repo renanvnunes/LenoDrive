@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -61,7 +60,7 @@ public sealed class AuthService(HttpClient http)
         Dictionary<string, string> query;
         try
         {
-            OpenBrowser(authorizeUrl);
+            Desktop.Open(authorizeUrl);
             query = await WaitForRedirectAsync(listeners, timeout.Token);
         }
         finally
@@ -192,13 +191,6 @@ public sealed class AuthService(HttpClient http)
             result[key] = value;
         }
         return result;
-    }
-
-    private static void OpenBrowser(string url)
-    {
-        var psi = new ProcessStartInfo("xdg-open") { UseShellExecute = false };
-        psi.ArgumentList.Add(url);
-        Process.Start(psi);
     }
 
     private static string Base64Url(byte[] bytes) =>

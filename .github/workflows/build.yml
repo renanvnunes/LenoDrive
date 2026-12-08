@@ -32,12 +32,36 @@ jobs:
           path: dist/*.deb
           if-no-files-found: error
 
+  windows:
+    name: Windows (instalador .exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Instalar Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+
+      - name: Gerar instalador
+        shell: pwsh
+        run: ./packaging/windows/build.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LenoDrive-windows
+          path: dist/*-setup.exe
+          if-no-files-found: error
+
   # Cada push na main com uma versão nova no csproj gera a tag e o release sozinho.
   # Push sem mudar o <Version> não publica nada.
   release:
     name: Publicar release
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [deb]
+    needs: [deb, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

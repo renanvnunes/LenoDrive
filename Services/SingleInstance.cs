@@ -12,6 +12,7 @@ public sealed class SingleInstance : IDisposable
     private readonly Socket _socket;
 
     public static event Action? ShowRequested;
+    public static event Action? QuitRequested;
 
     private static string SocketPath => Path.Combine(AppPaths.StateDir, "app.sock");
 
@@ -39,12 +40,14 @@ public sealed class SingleInstance : IDisposable
         }
     }
 
-    public static void ShowOther()
+    /// <summary>Pede à cópia em execução que mostre a janela, ou que encerre.</summary>
+    public static void Signal(bool quit = false)
     {
         try
         {
             using var client = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
             client.Connect(new UnixDomainSocketEndPoint(SocketPath));
+            client.Send([quit ? (byte)'q' : (byte)'s']);
         }
         catch (SocketException) { }
     }
@@ -56,7 +59,10 @@ public sealed class SingleInstance : IDisposable
             while (true)
             {
                 using var client = await _socket.AcceptAsync().ConfigureAwait(false);
-                ShowRequested?.Invoke();
+                var command = new byte[1];
+                var read = await client.ReceiveAsync(command).ConfigureAwait(false);
+                if (read == 1 && command[0] == 'q') QuitRequested?.Invoke();
+                else ShowRequested?.Invoke();
             }
         }
         catch (Exception e) when (e is SocketException or ObjectDisposedException) { }

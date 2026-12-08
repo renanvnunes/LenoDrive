@@ -35,10 +35,17 @@ sealed class Program
             return 0;
         }
 
+        // Usado pelo instalador do Windows para fechar o app antes de trocar os arquivos.
+        if (args is ["quit"])
+        {
+            LenoDrive.Services.SingleInstance.Signal(quit: true);
+            return 0;
+        }
+
         using var instance = LenoDrive.Services.SingleInstance.Acquire();
         if (instance is null)
         {
-            LenoDrive.Services.SingleInstance.ShowOther();
+            LenoDrive.Services.SingleInstance.Signal();
             return 0;
         }
 

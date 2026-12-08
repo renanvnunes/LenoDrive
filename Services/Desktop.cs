@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Win32;
 
 namespace LenoDrive.Services;
 
@@ -16,10 +17,29 @@ public static class Desktop
         }
     }
 
-    public static bool StartsWithSystem => File.Exists(AutostartFile);
+    // Mesmo valor que o instalador grava.
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    public static bool StartsWithSystem
+    {
+        get
+        {
+            if (!OperatingSystem.IsWindows()) return File.Exists(AutostartFile);
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+            return key?.GetValue("LenoDrive") is not null;
+        }
+    }
 
     public static void SetStartWithSystem(bool enabled)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+            if (enabled) key.SetValue("LenoDrive", $"\"{Environment.ProcessPath}\" --background");
+            else key.DeleteValue("LenoDrive", throwOnMissingValue: false);
+            return;
+        }
+
         if (!enabled)
         {
             File.Delete(AutostartFile);
@@ -39,11 +59,21 @@ public static class Desktop
     }
 
     /// <summary>Abre uma pasta ou endereço no programa padrão.</summary>
-    public static void Open(string target) => Start("xdg-open", target);
+    public static void Open(string target)
+    {
+        if (OperatingSystem.IsWindows()) Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
+        else Start("xdg-open", target);
+    }
 
-    /// <summary>Notificação do sistema. Sem notify-send, não faz nada.</summary>
+    /// <summary>Notificação do sistema (no Windows, um aviso próprio no canto da tela).</summary>
     public static void Notify(string title, string body)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            Controls.Toast.Show(title, body);
+            return;
+        }
+
         // O corpo aceita marcação: escapa para nomes de arquivo com < ou &.
         var safe = body.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
         try { Start("notify-send", "--app-name=LenoDrive", "--icon=lenodrive", "--", title, safe); }

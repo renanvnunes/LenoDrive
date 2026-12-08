@@ -14,7 +14,9 @@ public sealed class AppSettings
 
     /// <summary>Pasta local que espelha o OneDrive.</summary>
     public string LocalRoot { get; set; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "OneDrive");
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            // No Windows, "OneDrive" é a pasta do cliente oficial: não misturar.
+            OperatingSystem.IsWindows() ? "LenoDrive" : "OneDrive");
 
     /// <summary>Pastas da nuvem a sincronizar, relativas à raiz (ex.: "Documentos/Projetos").</summary>
     public List<string> SelectedFolders { get; set; } = [];

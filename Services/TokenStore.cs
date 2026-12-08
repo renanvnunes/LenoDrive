@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace LenoDrive.Services;
@@ -6,14 +8,28 @@ namespace LenoDrive.Services;
 /// <summary>
 /// Guarda o token no chaveiro do sistema (via secret-tool, do pacote libsecret-tools).
 /// Sem chaveiro disponível, usa o arquivo com permissão 600.
+/// No Windows, grava o arquivo cifrado com a conta do usuário (DPAPI).
 /// </summary>
 public static class TokenStore
 {
     // A pasta de configuração entra na chave para perfis diferentes não se misturarem.
     private static string[] Attributes => ["application", "lenodrive", "profile", AppPaths.ConfigDir];
 
+    private static string ProtectedFile => AppPaths.TokenFile + ".dpapi";
+
     public static StoredToken? Load()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                return File.Exists(ProtectedFile)
+                    ? Parse(Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(ProtectedFile), null, DataProtectionScope.CurrentUser)))
+                    : null;
+            }
+            catch (Exception e) when (e is IOException or CryptographicException) { return null; }
+        }
+
         var (ok, secret) = SecretTool(["lookup", .. Attributes]);
         if (ok && Parse(secret) is { } stored) return stored;
 
@@ -30,6 +46,13 @@ public static class TokenStore
     public static void Save(StoredToken token)
     {
         var json = JsonSerializer.Serialize(token, AppJsonContext.Default.StoredToken);
+        if (OperatingSystem.IsWindows())
+        {
+            File.WriteAllBytes(ProtectedFile,
+                ProtectedData.Protect(Encoding.UTF8.GetBytes(json), null, DataProtectionScope.CurrentUser));
+            return;
+        }
+
         // O segredo vai pela entrada padrão (argumentos aparecem na lista de processos).
         var stored = SecretTool(["store", "--label=LenoDrive", .. Attributes], json).Ok
                      && Parse(SecretTool(["lookup", .. Attributes]).Output)?.RefreshToken == token.RefreshToken;
@@ -41,6 +64,7 @@ public static class TokenStore
     {
         SecretTool(["clear", .. Attributes]);
         File.Delete(AppPaths.TokenFile);
+        File.Delete(ProtectedFile);
     }
 
     private static StoredToken? Parse(string json)

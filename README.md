@@ -22,7 +22,7 @@ Feito com [Avalonia](https://avaloniaui.net/) 12 e .NET 11, compilado com Native
 - **Inicia com o sistema** (opcional), direto na bandeja, e **notifica** erros, conflitos e exclusões pendentes.
 - **Limpar da nuvem** o que já foi enviado e hoje está na lista de ignorados.
 - **Pausar e retomar** pela janela ou pela bandeja; a pausa continua valendo depois de reiniciar o app.
-- **Aviso de nova versão:** quando há release nova no GitHub, aparece um botão para baixar. A janela mostra a versão atual e permite buscar atualizações.
+- **Atualização com um clique:** quando há release nova, o botão baixa o `.deb`, confere o SHA-256, instala (pede a sua senha) e reabre o app. A janela mostra a versão atual e permite buscar atualizações.
 - **Fica na bandeja,** com status no ícone (sincronizando, erro) e sincronização automática a cada 5 minutos ou quando algo muda na pasta.
 
 ## Requisitos
@@ -40,6 +40,12 @@ sudo apt install ./lenodrive_*_amd64.deb
 ```
 
 O LenoDrive aparece no menu de aplicativos. Para remover: `sudo apt remove lenodrive`.
+
+## Windows
+
+Baixe o `LenoDrive_*_win-x64-setup.exe` da [última release](../../releases/latest) e execute. Instala só para o seu usuário, sem pedir administrador, e se atualiza pelo botão do app. A pasta padrão é `LenoDrive` no seu perfil: **não use a pasta do OneDrive oficial**.
+
+O instalador não é assinado, então o SmartScreen pode pedir **Mais informações → Executar assim mesmo**. Os selos de arquivo são só do Linux.
 
 ## Compilar
 

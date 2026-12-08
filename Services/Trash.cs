@@ -1,13 +1,22 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+
 namespace LenoDrive.Services;
 
 /// <summary>
-/// Move arquivos para a lixeira do sistema (padrão freedesktop) em vez de apagá-los,
+/// Move arquivos para a lixeira do sistema (freedesktop no Linux, Lixeira no Windows) em vez de apagá-los,
 /// assim nada que a sincronização remover localmente se perde de vez.
 /// </summary>
 public static class Trash
 {
     public static void Move(string path)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            Recycle(path);
+            return;
+        }
+
         var dataHome = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
         if (string.IsNullOrWhiteSpace(dataHome))
             dataHome = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local/share");
@@ -45,6 +54,42 @@ public static class Trash
                 File.Copy(path, dest);
                 File.Delete(path);
             }
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileOperation
+    {
+        public nint Window;
+        public uint Function;
+        public nint From;
+        public nint To;
+        public ushort Flags;
+        public int Aborted;
+        public nint NameMappings;
+        public nint ProgressTitle;
+    }
+
+    [DllImport("shell32.dll", EntryPoint = "SHFileOperationW")]
+    private static extern int SHFileOperation(ref FileOperation operation);
+
+    [SupportedOSPlatform("windows")]
+    private static void Recycle(string path)
+    {
+        const uint delete = 3;
+        // Permite desfazer, sem janelas, mas avisa antes se o item for apagado de vez (grande demais para a Lixeira).
+        const ushort flags = 0x0040 | 0x0010 | 0x0004 | 0x0400 | 0x4000;
+        var from = Marshal.StringToHGlobalUni(Path.GetFullPath(path) + "\0"); // lista terminada por dois nulos
+        try
+        {
+            var operation = new FileOperation { Function = delete, From = from, Flags = flags };
+            var result = SHFileOperation(ref operation);
+            if (result != 0 || operation.Aborted != 0)
+                throw new IOException($"Não foi possível mover para a Lixeira (código {result}).");
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(from);
         }
     }
 
