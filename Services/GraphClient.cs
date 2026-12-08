@@ -19,6 +19,8 @@ public sealed class GraphClient(HttpClient http, AuthService auth)
     private const long SimpleUploadLimit = 4 * 1024 * 1024;
     private const int ChunkSize = 320 * 1024 * 32; // 10 MiB, múltiplo de 320 KiB como a API exige
 
+    public Throttle Throttle { get; } = new();
+
     public Task<Drive> GetDriveAsync(CancellationToken ct) =>
         GetJsonAsync(Base + "?$select=owner,quota", AppJsonContext.Default.Drive, ct);
 
@@ -224,6 +226,7 @@ public sealed class GraphClient(HttpClient http, AuthService auth)
                 forceRefresh = false;
             }
 
+            await Throttle.WaitAsync(ct);
             HttpResponseMessage response;
             try
             {
@@ -248,10 +251,14 @@ public sealed class GraphClient(HttpClient http, AuthService auth)
             if (retryable && attempt < 6)
             {
                 var wait = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(Math.Pow(2, attempt));
+                var throttled = response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable;
                 response.Dispose();
-                await Task.Delay(wait, ct);
+                if (throttled) Throttle.Slow(wait); // a espera acontece no início da próxima volta, para todos
+                else await Task.Delay(wait, ct);
                 continue;
             }
+
+            if (response.IsSuccessStatusCode) Throttle.Succeeded();
 
             return response;
         }

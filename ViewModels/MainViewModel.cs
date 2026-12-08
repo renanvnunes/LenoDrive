@@ -732,7 +732,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
         if (p.Path is not null)
         {
             FileText = $"{(p.Upload ? "↑" : "↓")} {Path.GetFileName(p.Path)}";
-            FileFolderText = ParentOf(p.Path);
+            FileFolderText = ParentOf(p.Path) + (p.Active > 1 ? $" · mais {p.Active - 1} em paralelo" : "");
             FileSizeText = $"{FormatSize.Of(p.FileDone)} de {FormatSize.Of(p.FileTotal)}";
             ProgressPercent = p.FileTotal > 0 ? p.FileDone * 100.0 / p.FileTotal : 100;
         }
@@ -751,7 +751,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
         const long perItem = 256 * 1024;
         var total = p.BytesTotal + p.Count * perItem;
         if (total == 0) return 0;
-        var done = p.BytesDone + Math.Max(0, p.Index - (p.Path is null ? 0 : 1)) * perItem;
+        var done = p.BytesDone + Math.Max(0, p.Index - p.Active) * perItem;
         return Math.Clamp((double)done / total, 0, 1);
     }
 

@@ -13,7 +13,7 @@ public enum SyncPhase { ReadingCloud, ReadingLocal, Syncing, Deleting }
 public sealed record SyncProgress(SyncPhase Phase, int CloudItems, int LocalItems, int Ignored,
     string? Path, bool Upload, long FileDone, long FileTotal,
     int Index, int Count, long BytesDone, long BytesTotal, long Transferred,
-    int Uploaded, int Downloaded, int Deleted, int Conflicts, int Errors);
+    int Uploaded, int Downloaded, int Deleted, int Conflicts, int Errors, int Active);
 
 public enum LogKind { Info, Upload, Download, Delete, Conflict, Error }
 
@@ -54,6 +54,10 @@ public sealed class SyncEngine(GraphClient graph)
     /// <param name="allowMassDelete">Confirmação do usuário para passar pela trava de exclusões em massa.</param>
     public async Task<SyncSummary> RunAsync(AppSettings settings, bool allowMassDelete, CancellationToken ct)
     {
+        void OnThrottled(TimeSpan wait, int limit) => Info(
+            $"O OneDrive pediu para reduzir o ritmo: aguardando {Math.Ceiling(wait.TotalSeconds)} s, " +
+            $"depois {limit} transferência(s) por vez.");
+        graph.Throttle.Paused += OnThrottled;
         try
         {
             PublishSyncing("reading", []);
@@ -61,6 +65,7 @@ public sealed class SyncEngine(GraphClient graph)
         }
         finally
         {
+            graph.Throttle.Paused -= OnThrottled;
             File.Delete(AppPaths.SyncingFile);
         }
     }
@@ -195,10 +200,12 @@ public sealed class SyncEngine(GraphClient graph)
         List<string> blocked = [];
         try
         {
-            // Fase 1: criações e atualizações, de pais para filhos.
-            foreach (var path in paths)
+            // Fase 1: criações e atualizações. Primeiro, um por vez e de pais para filhos, o que depende
+            // de ordem (pastas, conflitos); depois, em paralelo, as transferências de arquivos.
+            var transfers = new List<string>();
+
+            async Task ProcessAsync(string path, CancellationToken token)
             {
-                ct.ThrowIfCancellationRequested();
                 local.TryGetValue(path, out var l);
                 remote.TryGetValue(path, out var r);
                 state.Entries.TryGetValue(path, out var b);
@@ -207,12 +214,12 @@ public sealed class SyncEngine(GraphClient graph)
                 {
                     ctx.Index++;
                     planned = PlannedBytes(l, r, b);
+                    ctx.Planned[path] = planned;
                     Publish();
                 }
-                ctx.CurrentPlanned = planned;
                 try
                 {
-                    await ReconcileAsync(ctx, path, l, r, b, pendingDeletes, ct);
+                    await ReconcileAsync(ctx, path, l, r, b, pendingDeletes, token);
                 }
                 catch (Exception e) when (e is not OperationCanceledException and not AuthRequiredException)
                 {
@@ -222,10 +229,27 @@ public sealed class SyncEngine(GraphClient graph)
                 // Exclusões continuam pendentes até a fase 2.
                 if (pendingDeletes.Count == 0 || pendingDeletes[^1].Path != path) pending.Remove(path);
                 ctx.BytesBefore += planned;
-                ctx.CurrentPath = null;
+                ctx.Active.RemoveAll(t => t.Path == path);
                 if (planned > 0) Emit(ctx);
                 ctx.SaveEvery(20);
             }
+
+            foreach (var path in paths)
+            {
+                ct.ThrowIfCancellationRequested();
+                local.TryGetValue(path, out var l);
+                remote.TryGetValue(path, out var r);
+                state.Entries.TryGetValue(path, out var b);
+                if (IsFileTransfer(l, r, b))
+                {
+                    transfers.Add(path);
+                    continue;
+                }
+                await ProcessAsync(path, ct);
+                ctx.Active.Clear(); // a cópia em conflito é enviada com outro caminho
+            }
+
+            await RunParallelAsync(transfers, ProcessAsync, ct);
 
             // Proteção: muitas exclusões de uma vez costumam indicar algo errado. Só passa com confirmação.
             blocked = [];
@@ -278,6 +302,58 @@ public sealed class SyncEngine(GraphClient graph)
 
         Emit(ctx, force: true);
         return new SyncSummary(ctx.Uploaded, ctx.Downloaded, ctx.Deleted, ctx.Conflicts, ctx.Errors, blocked);
+    }
+
+    /// <summary>
+    /// Executa as transferências respeitando o limite atual. Tudo roda em um agendador exclusivo: só a
+    /// espera pela rede se sobrepõe, então o estado da rodada nunca é alterado por duas threads juntas.
+    /// </summary>
+    private Task RunParallelAsync(List<string> paths, Func<string, CancellationToken, Task> process,
+        CancellationToken ct)
+    {
+        async Task RunAsync()
+        {
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var running = new List<Task>();
+
+            async Task WaitOneAsync()
+            {
+                var done = await Task.WhenAny(running);
+                running.Remove(done);
+                await done; // repassa cancelamento e perda de login
+            }
+
+            try
+            {
+                foreach (var path in paths)
+                {
+                    while (running.Count >= graph.Throttle.Limit) await WaitOneAsync();
+                    ct.ThrowIfCancellationRequested();
+                    running.Add(process(path, stop.Token));
+                }
+                while (running.Count > 0) await WaitOneAsync();
+            }
+            finally
+            {
+                // Numa falha, ninguém pode continuar mexendo no estado depois que a rodada acabar.
+                stop.Cancel();
+                await Task.WhenAll(running).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing
+                                                           | ConfigureAwaitOptions.ContinueOnCapturedContext);
+            }
+        }
+
+        return Task.Factory.StartNew(RunAsync, CancellationToken.None, TaskCreationOptions.None,
+            new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler).Unwrap();
+    }
+
+    /// <summary>Envio ou download simples de um arquivo, que não depende da ordem.</summary>
+    private static bool IsFileTransfer(LocalItem? l, DriveItem? r, SyncEntry? b)
+    {
+        if (l is { IsFolder: true } || r is { IsFolder: true }) return false;
+        var (localChanged, remoteChanged) = Changes(l, r, b);
+        if (l is not null && r is not null) return localChanged != remoteChanged;
+        if (l is not null) return b is null || localChanged;
+        return r is not null && (b is null || remoteChanged);
     }
 
     private static (bool Local, bool Remote) Changes(LocalItem? l, DriveItem? r, SyncEntry? b)
@@ -679,12 +755,14 @@ public sealed class SyncEngine(GraphClient graph)
 
     private void Fail(string path, string message) => Log?.Invoke(new LogEntry(LogKind.Error, path, message));
 
-    /// <summary>Registra o andamento do arquivo atual.</summary>
+    /// <summary>Registra o andamento de um arquivo.</summary>
     private void Report(RunContext ctx, string path, bool upload, long done, long total)
     {
-        if (done == 0) ctx.FileDone = 0;
-        ctx.Transferred += Math.Max(0, done - ctx.FileDone);
-        (ctx.CurrentPath, ctx.Upload, ctx.FileDone, ctx.FileTotal) = (path, upload, done, total);
+        var transfer = ctx.Active.Find(t => t.Path == path);
+        if (transfer is null)
+            ctx.Active.Add(transfer = new Transfer(path, ctx.Planned.GetValueOrDefault(path)));
+        ctx.Transferred += Math.Max(0, done - transfer.Done);
+        (transfer.Upload, transfer.Done, transfer.Total) = (upload, done, total);
         Emit(ctx, force: done == 0 || done >= total);
     }
 
@@ -693,11 +771,21 @@ public sealed class SyncEngine(GraphClient graph)
     {
         if (!force && ctx.SinceReport.ElapsedMilliseconds < 150) return;
         ctx.SinceReport.Restart();
-        var current = ctx.CurrentPath is null ? 0 : Math.Min(ctx.FileDone, ctx.CurrentPlanned);
+        // Mostra a transferência mais antiga, para um arquivo grande não sumir da tela.
+        var shown = ctx.Active.FirstOrDefault();
+        var current = ctx.Active.Sum(t => Math.Min(t.Done, t.Planned));
         Progress?.Invoke(new SyncProgress(ctx.Phase, ctx.CloudItems, ctx.LocalItems, ctx.Ignored,
-            ctx.CurrentPath, ctx.Upload, ctx.FileDone, ctx.FileTotal,
+            shown?.Path, shown?.Upload ?? false, shown?.Done ?? 0, shown?.Total ?? 0,
             ctx.Index, ctx.Count, Math.Min(ctx.BytesBefore + current, ctx.BytesTotal), ctx.BytesTotal, ctx.Transferred,
-            ctx.Uploaded, ctx.Downloaded, ctx.Deleted, ctx.Conflicts, ctx.Errors));
+            ctx.Uploaded, ctx.Downloaded, ctx.Deleted, ctx.Conflicts, ctx.Errors, ctx.Active.Count));
+    }
+
+    private sealed class Transfer(string path, long planned)
+    {
+        public string Path { get; } = path;
+        public long Planned { get; } = planned;
+        public long Done, Total;
+        public bool Upload;
     }
 
     private sealed class RunContext(string root, SyncState state)
@@ -707,11 +795,11 @@ public sealed class SyncEngine(GraphClient graph)
         public RemoteIndex Cloud { get; } = RemoteIndex.Load();
         public Dictionary<string, DriveItem> Remote { get; } = new(StringComparer.Ordinal);
         public System.Diagnostics.Stopwatch SinceReport { get; } = System.Diagnostics.Stopwatch.StartNew();
+        public List<Transfer> Active { get; } = [];
+        public Dictionary<string, long> Planned { get; } = new(StringComparer.Ordinal);
         public int Uploaded, Downloaded, Deleted, Conflicts, Errors, Index, Count;
         public int CloudItems, LocalItems, Ignored;
-        public long BytesBefore, BytesTotal, CurrentPlanned, Transferred, FileDone, FileTotal;
-        public string? CurrentPath;
-        public bool Upload;
+        public long BytesBefore, BytesTotal, Transferred;
         public SyncPhase Phase;
 
         public string LocalPath(string rel) => Path.Combine(root, rel);
