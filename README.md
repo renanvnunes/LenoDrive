@@ -15,7 +15,9 @@ Feito com [Avalonia](https://avaloniaui.net/) 12 e .NET 11, compilado com Native
 - **Escolha o que sincronizar:** a pasta local e quais pastas da nuvem entram. Arquivos soltos na raiz também sincronizam.
 - **Conflitos sem perda:** se o mesmo arquivo mudar nos dois lados, as duas versões ficam (a local é renomeada para `nome (conflito).ext`).
 - **Exclusões seguras:** o que é apagado vai para a lixeira (do sistema ou do OneDrive), nunca é apagado de vez. Muitas exclusões de uma vez pedem confirmação.
-- **Progresso** do arquivo atual, com tamanho e itens restantes.
+- **Ignorar arquivos e pastas** por nome, curinga (`*.log`) ou caminho. Já vem com as pastas de dependências e build mais comuns (`node_modules`, `dist`, `bin`, `obj`, `target`, `vendor`, `.venv`, `__pycache__`…).
+- **Andamento detalhado:** fase atual, progresso geral e do arquivo, velocidade, tempo restante, contadores e histórico com filtro de problemas.
+- **Aviso de nova versão:** quando há release nova no GitHub, aparece um botão para baixar.
 - **Fica na bandeja,** com status no ícone (sincronizando, erro) e sincronização automática a cada 5 minutos ou quando algo muda na pasta.
 
 ## Requisitos
@@ -88,7 +90,7 @@ Se mais de 100 itens forem ser apagados de uma vez, nada é apagado até você e
 
 | Arquivo | Conteúdo |
 |---|---|
-| `~/.config/lenodrive/settings.json` | Pasta local, pastas selecionadas, sincronização automática |
+| `~/.config/lenodrive/settings.json` | Pasta local, pastas selecionadas, itens ignorados, sincronização automática |
 | `~/.config/lenodrive/token.json` | Token de acesso (permissão 600, só o seu usuário lê) |
 | `~/.local/state/lenodrive/sync-state.json` | Estado da última sincronização |
 

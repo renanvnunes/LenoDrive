@@ -19,6 +19,9 @@ public sealed class AppSettings
     /// <summary>Pastas da nuvem a sincronizar, relativas à raiz (ex.: "Documentos/Projetos").</summary>
     public List<string> SelectedFolders { get; set; } = [];
 
+    /// <summary>Nomes de arquivos e pastas que não sincronizam (ver <see cref="IgnoreRules"/>).</summary>
+    public List<string> IgnoredPatterns { get; set; } = [.. IgnoreRules.Defaults];
+
     public bool AutoSync { get; set; } = true;
 
     public int IntervalMinutes { get; set; } = 5;

@@ -5,7 +5,7 @@
         x:Class="LenoDrive.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Title="LenoDrive"
-        Width="1000" Height="700" MinWidth="760" MinHeight="520"
+        Width="1000" Height="780" MinWidth="760" MinHeight="640"
         WindowStartupLocation="CenterScreen">
 
   <Panel>
@@ -46,7 +46,7 @@
   </Grid>
 
   <!-- App (conectado) -->
-  <Grid IsVisible="{Binding IsSignedIn}" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="24,6,24,20">
+  <Grid IsVisible="{Binding IsSignedIn}" IsEnabled="{Binding !IsIgnoreOpen}" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="24,6,24,20">
 
     <!-- Cabeçalho -->
     <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,22">
@@ -58,12 +58,14 @@
         </StackPanel>
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Button Classes="pill primary" Content="{Binding UpdateText}" IsVisible="{Binding HasUpdate}"
+                Command="{Binding OpenUpdateCommand}" />
         <Button Classes="pill" Content="Sair" Command="{Binding SignOutCommand}" IsVisible="{Binding IsSignedIn}" />
       </StackPanel>
     </Grid>
 
     <!-- Pasta local -->
-    <StackPanel Grid.Row="2" Margin="0,0,0,22">
+    <StackPanel Grid.Row="1" Margin="0,0,0,18">
       <TextBlock Classes="section" Text="PASTA LOCAL" />
       <Border Classes="group">
         <Grid ColumnDefinitions="*,Auto" Margin="14,10" MinHeight="36">
@@ -77,8 +79,47 @@
       </Border>
     </StackPanel>
 
+    <!-- Andamento da sincronização -->
+    <Border Grid.Row="2" Classes="group" Padding="14,12" Margin="0,0,0,6">
+      <StackPanel Spacing="8">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Classes="label" Text="{Binding HeadlineText}" FontWeight="Normal" />
+            <TextBlock Classes="subtitle" Text="{Binding DetailText}" VerticalAlignment="Center" />
+          </StackPanel>
+          <TextBlock Grid.Column="1" Classes="subtitle" Text="{Binding TimingText}" VerticalAlignment="Center" />
+        </Grid>
+
+        <ProgressBar MinWidth="0" Maximum="100" Value="{Binding OverallPercent}"
+                     IsIndeterminate="{Binding IsOverallUnknown}" IsVisible="{Binding IsSyncing}" />
+
+        <!-- Arquivo atual (o espaço fica reservado durante a rodada para o painel não pular) -->
+        <Grid ColumnDefinitions="*,12,Auto,12,120" Height="32" IsVisible="{Binding IsSyncing}">
+          <StackPanel VerticalAlignment="Center" IsVisible="{Binding HasTransfer}">
+            <TextBlock Text="{Binding FileText}" FontSize="12.5" Foreground="#F5F5F7" TextTrimming="CharacterEllipsis" />
+            <TextBlock Classes="hint" Text="{Binding FileFolderText}" TextWrapping="NoWrap"
+                       TextTrimming="PrefixCharacterEllipsis" ToolTip.Tip="{Binding FileFolderText}" />
+          </StackPanel>
+          <TextBlock Grid.Column="2" Classes="hint" Text="{Binding FileSizeText}" VerticalAlignment="Center"
+                     IsVisible="{Binding HasTransfer}" />
+          <ProgressBar Grid.Column="4" MinWidth="0" Maximum="100" Value="{Binding ProgressPercent}"
+                       VerticalAlignment="Center" IsVisible="{Binding HasTransfer}" />
+        </Grid>
+
+        <WrapPanel>
+          <TextBlock Classes="counter" Text="{Binding UploadedCount, StringFormat='↑ Enviados: {0}'}" />
+          <TextBlock Classes="counter" Text="{Binding DownloadedCount, StringFormat='↓ Baixados: {0}'}" />
+          <TextBlock Classes="counter" Text="{Binding DeletedCount, StringFormat='Apagados: {0}'}" />
+          <TextBlock Classes="counter" Text="{Binding ConflictCount, StringFormat='Conflitos: {0}'}" />
+          <TextBlock Classes="counter" Text="{Binding ErrorCount, StringFormat='Erros: {0}'}" />
+          <TextBlock Classes="counter" Text="{Binding IgnoredCount, StringFormat='Ignorados: {0}'}"
+                     ToolTip.Tip="Arquivos e pastas pulados pelas regras (uma pasta conta como um)" />
+        </WrapPanel>
+      </StackPanel>
+    </Border>
+
     <!-- Exclusões aguardando confirmação -->
-    <Border Grid.Row="3" Classes="group warn" Margin="0,0,0,22" Padding="14,12" IsVisible="{Binding HasBlockedDeletes}">
+    <Border Grid.Row="3" Classes="group warn" Margin="0,8,0,6" Padding="14,12" IsVisible="{Binding HasBlockedDeletes}">
       <Grid ColumnDefinitions="Auto,*,Auto" >
         <TextBlock Text="⚠" FontSize="16" Foreground="#FFB340" VerticalAlignment="Center" Margin="0,0,12,0" />
         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
@@ -129,11 +170,14 @@
       </DockPanel>
 
       <DockPanel Grid.Column="2">
-        <Grid DockPanel.Dock="Top" Height="32">
+        <Grid DockPanel.Dock="Top" Height="32" ColumnDefinitions="*,Auto">
           <TextBlock Classes="section" Text="ATIVIDADE" VerticalAlignment="Bottom" />
+          <CheckBox Grid.Column="1" Content="Só problemas" FontSize="12" VerticalAlignment="Bottom"
+                    IsChecked="{Binding OnlyProblems}" />
         </Grid>
         <Border Classes="group">
-          <ListBox ItemsSource="{Binding LogLines}" Background="Transparent" Margin="4">
+          <ListBox ItemsSource="{Binding VisibleLog}" Background="Transparent" Margin="4"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.Styles>
               <Style Selector="ListBoxItem">
                 <Setter Property="Padding" Value="10,4" />
@@ -144,8 +188,17 @@
               </Style>
             </ListBox.Styles>
             <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="x:String">
-                <SelectableTextBlock Text="{Binding}" FontSize="12" FontWeight="Light" Foreground="#C7C7CC" TextWrapping="Wrap" />
+              <DataTemplate x:DataType="vm:LogItem">
+                <Grid ColumnDefinitions="18,*,Auto" Background="Transparent" ToolTip.Tip="{Binding Tip}">
+                  <TextBlock Text="{Binding Icon}" Foreground="{Binding Color}" FontSize="12.5" FontWeight="Normal" />
+                  <StackPanel Grid.Column="1">
+                    <TextBlock Text="{Binding Title}" FontSize="12.5" Foreground="#E5E5EA" TextWrapping="Wrap" />
+                    <TextBlock Classes="hint" Text="{Binding Subtitle}" TextWrapping="Wrap" MaxLines="2"
+                               TextTrimming="CharacterEllipsis"
+                               IsVisible="{Binding Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="2" Classes="hint" Text="{Binding Time}" Margin="8,0,0,0" />
+                </Grid>
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
@@ -155,11 +208,7 @@
 
     <!-- Rodapé -->
     <Grid Grid.Row="5" ColumnDefinitions="*,Auto,Auto" Margin="0,18,0,0">
-      <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-        <ProgressBar Width="140" MinWidth="0" Maximum="100" Value="{Binding ProgressPercent}"
-                     IsIndeterminate="{Binding !HasTransfer}" IsVisible="{Binding IsSyncing}" />
-        <TextBlock Classes="subtitle" Text="{Binding StatusText}" VerticalAlignment="Center" />
-      </StackPanel>
+      <Button Classes="pill" Content="Itens ignorados…" HorizontalAlignment="Left" Command="{Binding OpenIgnoreCommand}" />
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" Margin="0,0,16,0" VerticalAlignment="Center">
         <TextBlock Classes="label" Text="Sincronizar automaticamente" VerticalAlignment="Center" />
         <ToggleSwitch IsChecked="{Binding AutoSync}" VerticalAlignment="Center" />
@@ -171,5 +220,46 @@
       </Panel>
     </Grid>
   </Grid>
+  <!-- Itens ignorados (sobre a tela principal) -->
+  <Border Background="#B3000000" IsVisible="{Binding IsIgnoreOpen}">
+    <Border Classes="group" MaxWidth="520" MaxHeight="520" Margin="24" Padding="18">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,12">
+          <TextBlock Classes="h1" Text="Itens ignorados" />
+          <TextBlock Classes="hint"
+                     Text="Arquivos e pastas com estes nomes não são enviados nem baixados. Use * para curingas (*.log) ou um caminho (Documentos/rascunhos). Nada é apagado: o que já está na nuvem ou no computador continua lá." />
+        </StackPanel>
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,8,Auto">
+          <TextBox x:Name="PatternBox" Text="{Binding NewPattern}" PlaceholderText="Nome do arquivo ou pasta">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding AddPatternCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+          <Button Grid.Column="2" Classes="pill" Content="Adicionar" Command="{Binding AddPatternCommand}" />
+        </Grid>
+        <TextBlock DockPanel.Dock="Top" Classes="hint" Foreground="#FF6B5E" Text="{Binding PatternError}" Margin="2,4,0,0"
+                   IsVisible="{Binding PatternError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" Margin="0,14,0,0">
+          <Button Classes="pill" Content="Repor padrões" HorizontalAlignment="Left"
+                  Command="{Binding RestoreDefaultPatternsCommand}" />
+          <Button Grid.Column="1" Classes="pill primary" Content="Concluir" Command="{Binding CloseIgnoreCommand}" />
+        </Grid>
+        <ScrollViewer Margin="0,12,0,0">
+          <ItemsControl ItemsSource="{Binding IgnoredPatterns}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <Grid ColumnDefinitions="*,Auto" Margin="4,0,12,0">
+                  <TextBlock Classes="label" Text="{Binding}" VerticalAlignment="Center" />
+                  <Button Grid.Column="1" Classes="tool" Content="✕" ToolTip.Tip="Remover"
+                          Command="{Binding $parent[ItemsControl].((vm:MainViewModel)DataContext).RemovePatternCommand}"
+                          CommandParameter="{Binding}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+  </Border>
   </Panel>
 </c:ChromeWindow>

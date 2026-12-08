@@ -4,8 +4,20 @@ namespace LenoDrive.Services;
 public sealed record SyncSummary(int Uploaded, int Downloaded, int Deleted, int Conflicts, int Errors,
     IReadOnlyList<string> BlockedDeletes);
 
-/// <summary>Andamento da transferência atual.</summary>
-public sealed record SyncProgress(string Path, bool Upload, long Done, long Total, int Index, int Count);
+public enum SyncPhase { ReadingCloud, ReadingLocal, Syncing, Deleting }
+
+/// <summary>Retrato do andamento da rodada.</summary>
+/// <param name="Path">Arquivo sendo transferido (nulo fora de uma transferência).</param>
+/// <param name="BytesDone">Quanto do volume previsto já foi resolvido.</param>
+/// <param name="Transferred">Bytes que de fato trafegaram (para calcular a velocidade).</param>
+public sealed record SyncProgress(SyncPhase Phase, int CloudItems, int LocalItems, int Ignored,
+    string? Path, bool Upload, long FileDone, long FileTotal,
+    int Index, int Count, long BytesDone, long BytesTotal, long Transferred,
+    int Uploaded, int Downloaded, int Deleted, int Conflicts, int Errors);
+
+public enum LogKind { Info, Upload, Download, Delete, Conflict, Error }
+
+public sealed record LogEntry(LogKind Kind, string Text, string Detail = "");
 
 /// <summary>
 /// Sincronização bidirecional por comparação em três vias:
@@ -23,7 +35,7 @@ public sealed class SyncEngine(GraphClient graph)
 
     private const int MassDeleteThreshold = 100;
 
-    public event Action<string>? Log;
+    public event Action<LogEntry>? Log;
     public event Action<SyncProgress>? Progress;
 
     /// <summary>
@@ -49,16 +61,31 @@ public sealed class SyncEngine(GraphClient graph)
             throw new InvalidOperationException($"Pasta local {root} não encontrada (disco desmontado?). Sincronização cancelada para não apagar nada na nuvem.");
         Directory.CreateDirectory(root);
 
-        // Esquece o estado do que deixou de ser sincronizado (os arquivos locais ficam).
-        foreach (var (key, entry) in state.Entries.Where(e => !InScope(e.Key, e.Value.IsFolder, folders)).ToList())
+        var rules = new IgnoreRules(settings.IgnoredPatterns);
+
+        // Esquece o estado do que deixou de ser sincronizado ou passou a ser ignorado (os arquivos ficam).
+        foreach (var (key, entry) in state.Entries
+                     .Where(e => !InScope(e.Key, e.Value.IsFolder, folders) || rules.Excludes(e.Key, folders)).ToList())
             state.Entries.Remove(key);
 
-        Write("Lendo a nuvem…");
-        var remote = new Dictionary<string, DriveItem>(StringComparer.Ordinal);
+        var ctx = new RunContext(root, state);
+        var ignored = new HashSet<string>(StringComparer.Ordinal);
+        bool Skip(string path)
+        {
+            if (IsIgnored(path)) return true;
+            if (!rules.Matches(path)) return false;
+            ignored.Add(path);
+            ctx.Ignored = ignored.Count;
+            return true;
+        }
+
+        Info("Lendo a nuvem…");
+        Emit(ctx, force: true);
+        var remote = ctx.Remote;
 
         // Arquivos soltos na raiz sempre sincronizam; pastas da raiz só se estiverem marcadas.
         foreach (var item in await graph.ListChildrenAsync("", ct))
-            if (item.IsFile && !IsIgnored(item.Name))
+            if (item.IsFile && !Skip(item.Name))
                 remote[item.Name] = item;
 
         foreach (var folder in folders)
@@ -67,27 +94,42 @@ public sealed class SyncEngine(GraphClient graph)
             if (item is null) continue;
             if (!item.IsFolder)
             {
-                Write($"\"{folder}\" na nuvem não é uma pasta; ignorada.");
+                Info($"\"{folder}\" na nuvem não é uma pasta; ignorada.");
                 continue;
             }
             remote[folder] = item;
-            await graph.ListRecursiveAsync(folder, (path, i) => { if (!IsIgnored(path)) remote[path] = i; }, ct);
+            await graph.ListRecursiveAsync(folder, (path, i) =>
+            {
+                if (Skip(path)) return false;
+                remote[path] = i;
+                ctx.CloudItems = remote.Count;
+                Emit(ctx);
+                return true;
+            }, ct);
         }
 
-        Write("Lendo a pasta local…");
+        ctx.CloudItems = remote.Count;
+        ctx.Phase = SyncPhase.ReadingLocal;
+        Info("Lendo a pasta local…");
+        Emit(ctx, force: true);
         var local = new Dictionary<string, LocalItem>(StringComparer.Ordinal);
         foreach (var file in new DirectoryInfo(root).EnumerateFiles())
-            if (file.LinkTarget is null && !IsIgnored(file.Name))
+            if (file.LinkTarget is null && !Skip(file.Name))
                 local[file.Name] = new LocalItem(false, file.Length, file.LastWriteTimeUtc.Ticks);
         foreach (var folder in folders)
-            ScanLocal(root, folder, local);
+            ScanLocal(root, folder, local, Skip, () =>
+            {
+                ct.ThrowIfCancellationRequested();
+                ctx.LocalItems = local.Count;
+                Emit(ctx);
+            });
+        ctx.LocalItems = local.Count;
 
         var paths = new SortedSet<string>(StringComparer.Ordinal);
         paths.UnionWith(local.Keys);
         paths.UnionWith(remote.Keys);
         paths.UnionWith(state.Entries.Keys);
 
-        var ctx = new RunContext(root, state, remote);
         var pendingDeletes = new List<(string Path, bool Local)>();
 
         // Quantos itens têm algo a fazer (para mostrar "3 de 12").
@@ -96,9 +138,13 @@ public sealed class SyncEngine(GraphClient graph)
             local.TryGetValue(path, out var l);
             remote.TryGetValue(path, out var r);
             state.Entries.TryGetValue(path, out var b);
-            if (IsActionable(l, r, b)) ctx.Count++;
+            if (!IsActionable(l, r, b)) continue;
+            ctx.Count++;
+            ctx.BytesTotal += PlannedBytes(l, r, b);
         }
-        if (ctx.Count > 0) Write($"{ctx.Count} item(ns) para sincronizar.");
+        if (ctx.Count > 0) Info($"{ctx.Count} item(ns) para sincronizar.");
+        ctx.Phase = SyncPhase.Syncing;
+        Emit(ctx, force: true);
 
         // Fase 1: criações e atualizações, de pais para filhos.
         foreach (var path in paths)
@@ -107,7 +153,13 @@ public sealed class SyncEngine(GraphClient graph)
             local.TryGetValue(path, out var l);
             remote.TryGetValue(path, out var r);
             state.Entries.TryGetValue(path, out var b);
-            if (IsActionable(l, r, b)) ctx.Index++;
+            var planned = 0L;
+            if (IsActionable(l, r, b))
+            {
+                ctx.Index++;
+                planned = PlannedBytes(l, r, b);
+            }
+            ctx.CurrentPlanned = planned;
             try
             {
                 await ReconcileAsync(ctx, path, l, r, b, pendingDeletes, ct);
@@ -115,8 +167,11 @@ public sealed class SyncEngine(GraphClient graph)
             catch (Exception e) when (e is not OperationCanceledException and not AuthRequiredException)
             {
                 ctx.Errors++;
-                Write($"Erro em {path}: {e.Message}");
+                Fail(path, e.Message);
             }
+            ctx.BytesBefore += planned;
+            ctx.CurrentPath = null;
+            if (planned > 0) Emit(ctx);
             ctx.SaveEvery(20);
         }
 
@@ -125,11 +180,13 @@ public sealed class SyncEngine(GraphClient graph)
         if (!allowMassDelete && pendingDeletes.Count > MassDeleteThreshold && pendingDeletes.Count > state.Entries.Count / 2)
         {
             blocked = pendingDeletes.Select(d => d.Path).ToList();
-            Write($"⚠ {pendingDeletes.Count} exclusões aguardando confirmação. Nenhuma foi feita.");
+            Log?.Invoke(new LogEntry(LogKind.Conflict, $"{pendingDeletes.Count} exclusões aguardando confirmação", "Nenhuma foi feita."));
             pendingDeletes.Clear();
         }
 
         // Fase 2: exclusões, de filhos para pais.
+        if (pendingDeletes.Count > 0) ctx.Phase = SyncPhase.Deleting;
+        Emit(ctx, force: true);
         foreach (var (path, isLocal) in pendingDeletes.OrderByDescending(d => d.Path, StringComparer.Ordinal))
         {
             ct.ThrowIfCancellationRequested();
@@ -140,12 +197,13 @@ public sealed class SyncEngine(GraphClient graph)
             catch (Exception e) when (e is not OperationCanceledException and not AuthRequiredException)
             {
                 ctx.Errors++;
-                Write($"Erro ao apagar {path}: {e.Message}");
+                Fail(path, $"Não foi possível apagar: {e.Message}");
             }
             ctx.SaveEvery(20);
         }
 
         state.Save();
+        Emit(ctx, force: true);
         return new SyncSummary(ctx.Uploaded, ctx.Downloaded, ctx.Deleted, ctx.Conflicts, ctx.Errors, blocked);
     }
 
@@ -166,6 +224,16 @@ public sealed class SyncEngine(GraphClient graph)
         if (l is { IsFolder: true } && r is { IsFolder: true }) return false;
         var (local, remote) = Changes(l, r, b);
         return local || remote;
+    }
+
+    /// <summary>Quantos bytes o item deve transferir (estimativa para a barra geral).</summary>
+    private static long PlannedBytes(LocalItem? l, DriveItem? r, SyncEntry? b)
+    {
+        var (localChanged, remoteChanged) = Changes(l, r, b);
+        if (l is not null && r is not null)
+            return localChanged && !remoteChanged ? l.Size : r.IsFolder ? 0 : r.Size;
+        if (l is not null) return b is null || localChanged ? l.Size : 0;
+        return r is { IsFolder: false } && (b is null || remoteChanged) ? r.Size : 0;
     }
 
     private async Task ReconcileAsync(RunContext ctx, string path, LocalItem? l, DriveItem? r, SyncEntry? b,
@@ -238,11 +306,11 @@ public sealed class SyncEngine(GraphClient graph)
         }
         else
         {
-            Write($"↑ {path}");
             Report(ctx, path, true, 0, l.Size);
             item = await graph.UploadAsync(path, ctx.LocalPath(path), new DateTime(l.MtimeTicks, DateTimeKind.Utc),
                 done => Report(ctx, path, true, done, l.Size), ct);
             ctx.Uploaded++;
+            Done(LogKind.Upload, path, FormatSize.Of(l.Size));
         }
         ctx.Remote[path] = item;
         Record(ctx, path, l, item);
@@ -258,7 +326,6 @@ public sealed class SyncEngine(GraphClient graph)
             return;
         }
 
-        Write($"↓ {path}");
         var dir = Path.GetDirectoryName(target)!;
         Directory.CreateDirectory(dir);
         var tmp = Path.Combine(dir, "." + Path.GetFileName(target) + ".odpart");
@@ -278,6 +345,7 @@ public sealed class SyncEngine(GraphClient graph)
             if (File.Exists(tmp)) File.Delete(tmp);
         }
         ctx.Downloaded++;
+        Done(LogKind.Download, path, FormatSize.Of(r.Size));
         Record(ctx, path, Stat(target)!, r);
     }
 
@@ -304,9 +372,9 @@ public sealed class SyncEngine(GraphClient graph)
             }
             else if (File.Exists(target))
             {
-                Write($"🗑 {path} (local → lixeira)");
                 Trash.Move(target);
                 ctx.Deleted++;
+                Done(LogKind.Delete, path, "no computador → lixeira");
             }
         }
         else
@@ -320,10 +388,11 @@ public sealed class SyncEngine(GraphClient graph)
                 return;
             }
             var entry = ctx.State.Entries[path];
-            if (!entry.IsFolder) { Write($"🗑 {path} (nuvem → lixeira do OneDrive)"); ctx.Deleted++; }
             await graph.DeleteAsync(entry.RemoteId, ct);
+            if (!entry.IsFolder) { ctx.Deleted++; Done(LogKind.Delete, path, "na nuvem → lixeira do OneDrive"); }
         }
         ctx.State.Entries.Remove(path);
+        Emit(ctx);
     }
 
     private async Task RenameLocalToConflictAsync(RunContext ctx, string path, CancellationToken ct)
@@ -350,7 +419,7 @@ public sealed class SyncEngine(GraphClient graph)
         ctx.Conflicts++;
         var parent = path.Contains('/') ? path[..path.LastIndexOf('/')] : "";
         var conflictPath = parent.Length == 0 ? conflictName : $"{parent}/{conflictName}";
-        Write($"⚠ Conflito em {path}: versão local salva como \"{conflictName}\"");
+        Done(LogKind.Conflict, path, $"versão local salva como \"{conflictName}\"");
 
         // Envia a cópia em conflito já nesta rodada (pastas são enviadas na próxima).
         if (!isDir)
@@ -387,7 +456,8 @@ public sealed class SyncEngine(GraphClient graph)
 
     // ------------------------------------------------------------------ leitura local
 
-    private static void ScanLocal(string root, string folder, Dictionary<string, LocalItem> result)
+    private static void ScanLocal(string root, string folder, Dictionary<string, LocalItem> result,
+        Func<string, bool> skip, Action onDirectory)
     {
         var dir = new DirectoryInfo(Path.Combine(root, folder));
         if (!dir.Exists) return;
@@ -397,6 +467,7 @@ public sealed class SyncEngine(GraphClient graph)
         while (stack.Count > 0)
         {
             var (current, rel) = stack.Pop();
+            onDirectory();
             IEnumerable<FileSystemInfo> entries;
             try { entries = current.EnumerateFileSystemInfos().ToList(); }
             catch (UnauthorizedAccessException) { continue; }
@@ -405,7 +476,7 @@ public sealed class SyncEngine(GraphClient graph)
             {
                 if (entry.LinkTarget is not null) continue; // ignora links simbólicos
                 var path = $"{rel}/{entry.Name}";
-                if (IsIgnored(path)) continue;
+                if (skip(path)) continue;
                 if (entry is DirectoryInfo sub)
                 {
                     result[path] = new LocalItem(true, 0, 0);
@@ -444,23 +515,45 @@ public sealed class SyncEngine(GraphClient graph)
         (!isFolder && !path.Contains('/'))
         || folders.Any(f => path == f || path.StartsWith(f + "/", StringComparison.Ordinal));
 
-    private void Write(string message) => Log?.Invoke(message);
+    private void Info(string message) => Log?.Invoke(new LogEntry(LogKind.Info, message));
 
-    /// <summary>Avisa o andamento, no máximo a cada 150 ms (sempre no início e no fim).</summary>
+    private void Done(LogKind kind, string path, string detail) => Log?.Invoke(new LogEntry(kind, path, detail));
+
+    private void Fail(string path, string message) => Log?.Invoke(new LogEntry(LogKind.Error, path, message));
+
+    /// <summary>Registra o andamento do arquivo atual.</summary>
     private void Report(RunContext ctx, string path, bool upload, long done, long total)
     {
-        if (done != 0 && done < total && ctx.SinceReport.ElapsedMilliseconds < 150) return;
-        ctx.SinceReport.Restart();
-        Progress?.Invoke(new SyncProgress(path, upload, done, total, ctx.Index, ctx.Count));
+        if (done == 0) ctx.FileDone = 0;
+        ctx.Transferred += Math.Max(0, done - ctx.FileDone);
+        (ctx.CurrentPath, ctx.Upload, ctx.FileDone, ctx.FileTotal) = (path, upload, done, total);
+        Emit(ctx, force: done == 0 || done >= total);
     }
 
-    private sealed class RunContext(string root, SyncState state, Dictionary<string, DriveItem> remote)
+    /// <summary>Avisa a interface, no máximo a cada 150 ms (a não ser que seja forçado).</summary>
+    private void Emit(RunContext ctx, bool force = false)
+    {
+        if (!force && ctx.SinceReport.ElapsedMilliseconds < 150) return;
+        ctx.SinceReport.Restart();
+        var current = ctx.CurrentPath is null ? 0 : Math.Min(ctx.FileDone, ctx.CurrentPlanned);
+        Progress?.Invoke(new SyncProgress(ctx.Phase, ctx.CloudItems, ctx.LocalItems, ctx.Ignored,
+            ctx.CurrentPath, ctx.Upload, ctx.FileDone, ctx.FileTotal,
+            ctx.Index, ctx.Count, Math.Min(ctx.BytesBefore + current, ctx.BytesTotal), ctx.BytesTotal, ctx.Transferred,
+            ctx.Uploaded, ctx.Downloaded, ctx.Deleted, ctx.Conflicts, ctx.Errors));
+    }
+
+    private sealed class RunContext(string root, SyncState state)
     {
         private int _sinceSave;
         public SyncState State { get; } = state;
-        public Dictionary<string, DriveItem> Remote { get; } = remote;
+        public Dictionary<string, DriveItem> Remote { get; } = new(StringComparer.Ordinal);
         public System.Diagnostics.Stopwatch SinceReport { get; } = System.Diagnostics.Stopwatch.StartNew();
         public int Uploaded, Downloaded, Deleted, Conflicts, Errors, Index, Count;
+        public int CloudItems, LocalItems, Ignored;
+        public long BytesBefore, BytesTotal, CurrentPlanned, Transferred, FileDone, FileTotal;
+        public string? CurrentPath;
+        public bool Upload;
+        public SyncPhase Phase;
 
         public string LocalPath(string rel) => Path.Combine(root, rel);
 

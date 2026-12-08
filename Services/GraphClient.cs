@@ -36,8 +36,11 @@ public sealed class GraphClient(HttpClient http, AuthService auth)
         return items;
     }
 
-    /// <summary>Lista recursivamente uma pasta. Devolve (caminho relativo à raiz do drive, item).</summary>
-    public async Task ListRecursiveAsync(string path, Action<string, DriveItem> onItem, CancellationToken ct)
+    /// <summary>
+    /// Lista recursivamente uma pasta, entregando (caminho relativo à raiz do drive, item).
+    /// Se <paramref name="onItem"/> devolver falso para uma pasta, o conteúdo dela nem é pedido à API.
+    /// </summary>
+    public async Task ListRecursiveAsync(string path, Func<string, DriveItem, bool> onItem, CancellationToken ct)
     {
         var queue = new Queue<string>();
         queue.Enqueue(path);
@@ -48,8 +51,7 @@ public sealed class GraphClient(HttpClient http, AuthService auth)
             {
                 if (!item.IsFile && !item.IsFolder) continue; // ignora pacotes (ex.: blocos do OneNote)
                 var rel = current.Length == 0 ? item.Name : $"{current}/{item.Name}";
-                onItem(rel, item);
-                if (item.IsFolder) queue.Enqueue(rel);
+                if (onItem(rel, item) && item.IsFolder) queue.Enqueue(rel);
             }
         }
     }

@@ -5,6 +5,7 @@ namespace LenoDrive.Services;
 /// <summary>Serialização JSON gerada em tempo de compilação (obrigatória para Native AOT).</summary>
 [JsonSourceGenerationOptions(WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(AppSettings))]
+[JsonSerializable(typeof(GitHubRelease))]
 [JsonSerializable(typeof(StoredToken))]
 [JsonSerializable(typeof(SyncState))]
 [JsonSerializable(typeof(TokenResponse))]
