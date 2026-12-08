@@ -10,6 +10,9 @@ public static class AppPaths
     public static string TokenFile => Path.Combine(ConfigDir, "token.json");
     public static string SyncStateFile => Path.Combine(StateDir, "sync-state.json");
 
+    /// <summary>O que a rodada em andamento ainda tem a fazer (lido pelos selos do Nautilus).</summary>
+    public static string SyncingFile => Path.Combine(StateDir, "syncing.txt");
+
     private static string Resolve(string envVar, string fallback)
     {
         var baseDir = Environment.GetEnvironmentVariable(envVar);

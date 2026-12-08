@@ -1,4 +1,4 @@
-"""Selos do LenoDrive no Nautilus: sincronizado / não sincronizado.
+"""Selos do LenoDrive no Nautilus: sincronizado / sincronizando / não sincronizado.
 
 Só lê a configuração e o estado do LenoDrive. As regras seguem Services/IgnoreRules.cs
 e Services/SyncEngine.cs: ao mudar lá, mude aqui.
@@ -15,6 +15,7 @@ from gi.repository import Gio, GLib, GObject, Nautilus  # noqa: E402
 
 SYNCED = "lenodrive-synced"
 IGNORED = "lenodrive-ignored"
+SYNCING = "lenodrive-syncing"
 TICKS_AT_EPOCH = 621355968000000000  # ticks do .NET em 1970-01-01
 
 
@@ -25,10 +26,29 @@ def _data_file(variable, fallback, name):
 
 SETTINGS = _data_file("XDG_CONFIG_HOME", "~/.config", "settings.json")
 STATE = _data_file("XDG_STATE_HOME", "~/.local/state", "sync-state.json")
+PENDING = _data_file("XDG_STATE_HOME", "~/.local/state", "syncing.txt")
 
 
 def _wildcard(pattern):
     return re.compile("".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in pattern), re.S)
+
+
+def _read_pending():
+    """(fase, caminhos pendentes e suas pastas) da rodada em andamento; fase None se não houver."""
+    try:
+        with open(PENDING, encoding="utf-8-sig") as f:
+            header, *paths = f.read().split("\n")
+        pid, phase = header.split()
+    except (OSError, ValueError):
+        return None, set()
+    if not os.path.exists(f"/proc/{int(pid)}"):  # sobra de um app que fechou no meio
+        return None, set()
+    busy = set()
+    for path in paths:
+        while path and path not in busy:
+            busy.add(path)
+            path = path.rpartition("/")[0]
+    return phase, busy
 
 
 class Snapshot:
@@ -39,7 +59,7 @@ class Snapshot:
         self.root = None
 
     def refresh(self):
-        stamp = tuple(os.stat(p).st_mtime_ns if os.path.exists(p) else 0 for p in (SETTINGS, STATE))
+        stamp = tuple(os.stat(p).st_mtime_ns if os.path.exists(p) else 0 for p in (SETTINGS, STATE, PENDING))
         if stamp == self._stamp:
             return
         try:
@@ -52,6 +72,7 @@ class Snapshot:
         except (OSError, ValueError):
             return
         self._stamp = stamp
+        self.phase, self.busy = _read_pending()
         self.root = os.path.abspath(settings["LocalRoot"])
         self.folders = [f.strip("/") for f in settings.get("SelectedFolders", []) if f.strip("/")]
         patterns = [p.strip().strip("/") for p in settings.get("IgnoredPatterns", [])]
@@ -90,7 +111,7 @@ class Snapshot:
             if not is_dir and "/" not in path:
                 pass  # arquivos soltos na raiz sempre sincronizam
             elif is_dir and any(f.startswith(path + "/") for f in self.folders):
-                return None
+                return SYNCING if path in self.busy else None
             else:
                 return IGNORED
 
@@ -101,12 +122,17 @@ class Snapshot:
             if self._temporary_or_invalid(parts[i]) or self._matches("/".join(parts[:i + 1])):
                 return IGNORED
 
+        if path in self.busy:
+            return SYNCING
+        # Enquanto a rodada ainda lê os dois lados, o que falta sincronizar já aparece em azul.
+        unsynced = SYNCING if self.phase == "reading" else None
+
         entry = self.entries.get(path)
         if entry is None or entry["IsFolder"] != is_dir:
-            return None
+            return unsynced
         if not is_dir and (entry["LocalSize"] != info.st_size
                            or entry["LocalMtimeTicks"] != info.st_mtime_ns // 100 + TICKS_AT_EPOCH):
-            return None
+            return unsynced
         return SYNCED
 
 
@@ -117,7 +143,7 @@ class LenoDriveEmblems(GObject.GObject, Nautilus.InfoProvider):
         self._shown = {}  # uri -> arquivo já exibido, para atualizar o selo
         self._pending = 0
         self._monitors = []
-        for path in (SETTINGS, STATE):
+        for path in (SETTINGS, STATE, PENDING):
             monitor = Gio.File.new_for_path(path).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
             monitor.connect("changed", self._on_changed)
             self._monitors.append(monitor)

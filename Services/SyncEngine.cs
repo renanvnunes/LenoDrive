@@ -53,6 +53,24 @@ public sealed class SyncEngine(GraphClient graph)
     /// <param name="allowMassDelete">Confirmação do usuário para passar pela trava de exclusões em massa.</param>
     public async Task<SyncSummary> RunAsync(AppSettings settings, bool allowMassDelete, CancellationToken ct)
     {
+        try
+        {
+            PublishSyncing("reading", []);
+            return await RunCoreAsync(settings, allowMassDelete, ct);
+        }
+        finally
+        {
+            File.Delete(AppPaths.SyncingFile);
+        }
+    }
+
+    /// <summary>Primeira linha: PID e fase; depois, um caminho pendente por linha.</summary>
+    private static void PublishSyncing(string phase, IEnumerable<string> pending) =>
+        AppPaths.WriteAtomic(AppPaths.SyncingFile,
+            string.Join('\n', pending.Prepend($"{Environment.ProcessId} {phase}")));
+
+    private async Task<SyncSummary> RunCoreAsync(AppSettings settings, bool allowMassDelete, CancellationToken ct)
+    {
         var root = Path.GetFullPath(settings.LocalRoot);
         var folders = AppSettings.Normalize(settings.SelectedFolders);
         var state = SyncState.Load(root);
@@ -132,6 +150,17 @@ public sealed class SyncEngine(GraphClient graph)
 
         var pendingDeletes = new List<(string Path, bool Local)>();
 
+        var pending = new HashSet<string>(StringComparer.Ordinal);
+        var sincePublish = System.Diagnostics.Stopwatch.StartNew();
+        // Salva o estado junto, para o que saiu da lista já aparecer como sincronizado.
+        void Publish(bool force = false)
+        {
+            if (!force && sincePublish.ElapsedMilliseconds < 2000) return;
+            sincePublish.Restart();
+            state.Save();
+            PublishSyncing("syncing", pending);
+        }
+
         // Quantos itens têm algo a fazer (para mostrar "3 de 12").
         foreach (var path in paths)
         {
@@ -139,12 +168,14 @@ public sealed class SyncEngine(GraphClient graph)
             remote.TryGetValue(path, out var r);
             state.Entries.TryGetValue(path, out var b);
             if (!IsActionable(l, r, b)) continue;
+            pending.Add(path);
             ctx.Count++;
             ctx.BytesTotal += PlannedBytes(l, r, b);
         }
         if (ctx.Count > 0) Info($"{ctx.Count} item(ns) para sincronizar.");
         ctx.Phase = SyncPhase.Syncing;
         Emit(ctx, force: true);
+        Publish(force: true);
 
         List<string> blocked = [];
         try
@@ -161,6 +192,7 @@ public sealed class SyncEngine(GraphClient graph)
                 {
                     ctx.Index++;
                     planned = PlannedBytes(l, r, b);
+                    Publish();
                 }
                 ctx.CurrentPlanned = planned;
                 try
@@ -172,6 +204,8 @@ public sealed class SyncEngine(GraphClient graph)
                     ctx.Errors++;
                     Fail(path, e.Message);
                 }
+                // Exclusões continuam pendentes até a fase 2.
+                if (pendingDeletes.Count == 0 || pendingDeletes[^1].Path != path) pending.Remove(path);
                 ctx.BytesBefore += planned;
                 ctx.CurrentPath = null;
                 if (planned > 0) Emit(ctx);
@@ -185,6 +219,7 @@ public sealed class SyncEngine(GraphClient graph)
                 blocked = pendingDeletes.Select(d => d.Path).ToList();
                 Log?.Invoke(new LogEntry(LogKind.Conflict, $"{pendingDeletes.Count} exclusões aguardando confirmação", "Nenhuma foi feita."));
                 pendingDeletes.Clear();
+                pending.Clear();
             }
 
             // Fase 2: exclusões, de filhos para pais.
@@ -202,6 +237,8 @@ public sealed class SyncEngine(GraphClient graph)
                     ctx.Errors++;
                     Fail(path, $"Não foi possível apagar: {e.Message}");
                 }
+                pending.Remove(path);
+                Publish();
                 ctx.SaveEvery(20);
             }
         }

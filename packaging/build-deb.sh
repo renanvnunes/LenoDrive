@@ -29,7 +29,7 @@ echo "==> Gerando ícones"
 
 # Selos de sincronização no Nautilus
 install -D -m 644 "$ROOT/packaging/nautilus/lenodrive.py" "$BUILD/usr/share/nautilus-python/extensions/lenodrive.py"
-for icon in synced ignored; do
+for icon in synced syncing ignored; do
   install -D -m 644 "$ROOT/packaging/nautilus/lenodrive-$icon.svg" \
     "$BUILD/usr/share/icons/hicolor/scalable/emblems/lenodrive-$icon.svg"
 done
