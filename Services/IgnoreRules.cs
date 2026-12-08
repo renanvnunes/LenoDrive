@@ -18,7 +18,9 @@ public sealed class IgnoreRules
         // JavaScript / TypeScript
         "node_modules", ".next", ".nuxt", ".angular", ".turbo", ".parcel-cache", "coverage",
         // Saídas de build
-        "dist", "out", "*/app/build", "*/android/build",
+        "dist", "out", "*/app/build", "*/android/build", "*/web/build", "*/rotas-react/build",
+        // Mapas processados pelo Valhalla
+        "valhalla_data",
         // Pacotes gerados e logs
         "*.apk", "*.log",
         // .NET, Java/Kotlin, Rust
