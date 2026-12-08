@@ -15,7 +15,7 @@ Feito com [Avalonia](https://avaloniaui.net/) 12 e .NET 11, compilado com Native
 - **Escolha o que sincronizar:** a pasta local e quais pastas da nuvem entram. Arquivos soltos na raiz também sincronizam.
 - **Conflitos sem perda:** se o mesmo arquivo mudar nos dois lados, as duas versões ficam (a local é renomeada para `nome (conflito).ext`).
 - **Exclusões seguras:** o que é apagado vai para a lixeira (do sistema ou do OneDrive), nunca é apagado de vez. Muitas exclusões de uma vez pedem confirmação.
-- **Ignorar arquivos e pastas** por nome, curinga (`*.log`) ou caminho. Já vem com as pastas de dependências e build mais comuns (`node_modules`, `dist`, `bin`, `obj`, `target`, `vendor`, `.venv`, `__pycache__`…).
+- **Ignorar arquivos e pastas** por nome, curinga (`*.log`) ou caminho. Já vem com as pastas de dependências e build mais comuns e o histórico do git (`.git`, `node_modules`, `dist`, `bin`, `obj`, `target`, `vendor`, `.venv`, `__pycache__`…).
 - **Andamento detalhado:** fase atual, progresso geral e do arquivo, velocidade, tempo restante, contadores e histórico com filtro de problemas.
 - **Selos no Nautilus:** verde para o que está sincronizado, azul para o que está sincronizando, cinza para o que não sincroniza (requer `python3-nautilus`; depois de instalar, rode `nautilus -q`).
 - **Pausar e retomar** pela janela ou pela bandeja; a pausa continua valendo depois de reiniciar o app.

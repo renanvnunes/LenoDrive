@@ -11,6 +11,8 @@ public sealed class IgnoreRules
 {
     public static readonly IReadOnlyList<string> Defaults =
     [
+        // Histórico do git: leve entre máquinas com push/pull
+        ".git",
         // JavaScript / TypeScript
         "node_modules", ".next", ".nuxt", ".angular", ".turbo", ".parcel-cache", "coverage",
         // Saídas de build
