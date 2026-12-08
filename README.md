@@ -18,7 +18,7 @@ Feito com [Avalonia](https://avaloniaui.net/) 12 e .NET 11, compilado com Native
 - **Exclusões seguras:** o que é apagado vai para a lixeira (do sistema ou do OneDrive), nunca é apagado de vez. Muitas exclusões de uma vez pedem confirmação.
 - **Ignorar arquivos e pastas** por nome, curinga (`*.log`) ou caminho. Já vem com as pastas de dependências e build mais comuns e o histórico do git (`.git`, `node_modules`, `dist`, `bin`, `obj`, `target`, `vendor`, `.venv`, `__pycache__`…).
 - **Andamento detalhado:** fase atual, progresso geral e do arquivo, velocidade, tempo restante, contadores e histórico com filtro de problemas.
-- **Selos no Nautilus:** verde para o que está sincronizado, azul para o que está sincronizando, cinza para o que não sincroniza (requer `python3-nautilus`; depois de instalar, rode `nautilus -q`).
+- **Selos no Nautilus:** verde para o que está sincronizado, azul para o que está sincronizando, laranja (relógio) para o que está aguardando, cinza para o que não sincroniza (requer `python3-nautilus`; depois de instalar, rode `nautilus -q`).
 - **Sincronização incremental:** depois da primeira vez, só pede à nuvem o que mudou.
 - **Inicia com o sistema** (opcional), direto na bandeja, e **notifica** erros, conflitos e exclusões pendentes.
 - **Limpar da nuvem** o que já foi enviado e hoje está na lista de ignorados.

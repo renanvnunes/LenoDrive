@@ -1,4 +1,4 @@
-"""Selos do LenoDrive no Nautilus: sincronizado / sincronizando / não sincronizado.
+"""Selos do LenoDrive no Nautilus: sincronizado / sincronizando / aguardando / não sincronizado.
 
 Só lê a configuração e o estado do LenoDrive. As regras seguem Services/IgnoreRules.cs
 e Services/SyncEngine.cs: ao mudar lá, mude aqui.
@@ -16,6 +16,7 @@ from gi.repository import Gio, GLib, GObject, Nautilus  # noqa: E402
 SYNCED = "lenodrive-synced"
 IGNORED = "lenodrive-ignored"
 SYNCING = "lenodrive-syncing"
+WAITING = "lenodrive-waiting"
 TICKS_AT_EPOCH = 621355968000000000  # ticks do .NET em 1970-01-01
 
 
@@ -34,21 +35,21 @@ def _wildcard(pattern):
 
 
 def _read_pending():
-    """(fase, caminhos pendentes e suas pastas) da rodada em andamento; fase None se não houver."""
+    """Caminhos pendentes (e suas pastas) da rodada em andamento."""
     try:
         with open(PENDING, encoding="utf-8-sig") as f:
             header, *paths = f.read().split("\n")
-        pid, phase = header.split()
+        pid = header.split()[0]
     except (OSError, ValueError):
-        return None, set()
+        return set()
     if not os.path.exists(f"/proc/{int(pid)}"):  # sobra de um app que fechou no meio
-        return None, set()
+        return set()
     busy = set()
     for path in paths:
         while path and path not in busy:
             busy.add(path)
             path = path.rpartition("/")[0]
-    return phase, busy
+    return busy
 
 
 class Snapshot:
@@ -72,7 +73,7 @@ class Snapshot:
         except (OSError, ValueError):
             return
         self._stamp = stamp
-        self.phase, self.busy = _read_pending()
+        self.busy = _read_pending()
         self.root = os.path.abspath(settings["LocalRoot"])
         self.folders = [f.strip("/") for f in settings.get("SelectedFolders", []) if f.strip("/")]
         patterns = [p.strip().strip("/") for p in settings.get("IgnoredPatterns", [])]
@@ -90,11 +91,12 @@ class Snapshot:
     @staticmethod
     def _temporary_or_invalid(name):
         return (name.endswith((".odpart", "~", ".partial", " ", "."))
-                or name.startswith((".~lock.", ".goutputstream-"))
+                or name.startswith((".~lock.", ".goutputstream-", "~$"))
+                or name.lower() in ("desktop.ini", "thumbs.db")
                 or any(c in '\\:*?"<>|' for c in name))
 
     def emblem(self, full_path):
-        """Selo do item, ou None (fora da pasta, ainda pendente ou pasta só em parte marcada)."""
+        """Selo do item, ou None (fora da pasta ou pasta só em parte marcada)."""
         if self.root is None or not full_path.startswith(self.root + os.sep):
             return None
         path = full_path[len(self.root) + 1:]
@@ -124,15 +126,12 @@ class Snapshot:
 
         if path in self.busy:
             return SYNCING
-        # Enquanto a rodada ainda lê os dois lados, o que falta sincronizar já aparece em azul.
-        unsynced = SYNCING if self.phase == "reading" else None
-
         entry = self.entries.get(path)
         if entry is None or entry["IsFolder"] != is_dir:
-            return unsynced
+            return WAITING
         if not is_dir and (entry["LocalSize"] != info.st_size
                            or entry["LocalMtimeTicks"] != info.st_mtime_ns // 100 + TICKS_AT_EPOCH):
-            return unsynced
+            return WAITING
         return SYNCED
 
 
