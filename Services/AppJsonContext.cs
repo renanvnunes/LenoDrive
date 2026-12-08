@@ -8,6 +8,7 @@ namespace LenoDrive.Services;
 [JsonSerializable(typeof(GitHubRelease))]
 [JsonSerializable(typeof(StoredToken))]
 [JsonSerializable(typeof(SyncState))]
+[JsonSerializable(typeof(RemoteIndex))]
 [JsonSerializable(typeof(TokenResponse))]
 [JsonSerializable(typeof(DriveItem))]
 [JsonSerializable(typeof(ItemPage))]

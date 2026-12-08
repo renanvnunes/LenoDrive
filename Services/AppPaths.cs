@@ -8,6 +8,7 @@ public static class AppPaths
 
     public static string SettingsFile => Path.Combine(ConfigDir, "settings.json");
     public static string TokenFile => Path.Combine(ConfigDir, "token.json");
+    public static string RemoteIndexFile => Path.Combine(StateDir, "remote-index.json");
     public static string SyncStateFile => Path.Combine(StateDir, "sync-state.json");
 
     /// <summary>O que a rodada em andamento ainda tem a fazer (lido pelos selos do Nautilus).</summary>

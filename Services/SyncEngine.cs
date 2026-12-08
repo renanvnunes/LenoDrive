@@ -100,15 +100,21 @@ public sealed class SyncEngine(GraphClient graph)
         Info("Lendo a nuvem…");
         Emit(ctx, force: true);
         var remote = ctx.Remote;
+        var index = ctx.Cloud;
+        await index.RefreshAsync(graph, count =>
+        {
+            ctx.CloudItems = count;
+            Emit(ctx);
+        }, ct);
 
         // Arquivos soltos na raiz sempre sincronizam; pastas da raiz só se estiverem marcadas.
-        foreach (var item in await graph.ListChildrenAsync("", ct))
+        foreach (var item in index.Children(index.RootId))
             if (item.IsFile && !Skip(item.Name))
                 remote[item.Name] = item;
 
         foreach (var folder in folders)
         {
-            var item = await graph.GetItemAsync(folder, ct);
+            var item = index.Find(folder);
             if (item is null) continue;
             if (!item.IsFolder)
             {
@@ -116,14 +122,20 @@ public sealed class SyncEngine(GraphClient graph)
                 continue;
             }
             remote[folder] = item;
-            await graph.ListRecursiveAsync(folder, (path, i) =>
+            var queue = new Queue<(string Id, string Path)>();
+            queue.Enqueue((item.Id, folder));
+            while (queue.Count > 0)
             {
-                if (Skip(path)) return false;
-                remote[path] = i;
-                ctx.CloudItems = remote.Count;
-                Emit(ctx);
-                return true;
-            }, ct);
+                ct.ThrowIfCancellationRequested();
+                var (id, parent) = queue.Dequeue();
+                foreach (var child in index.Children(id))
+                {
+                    var path = $"{parent}/{child.Name}";
+                    if (Skip(path)) continue;
+                    remote[path] = child;
+                    if (child.IsFolder) queue.Enqueue((child.Id, path));
+                }
+            }
         }
 
         ctx.CloudItems = remote.Count;
@@ -246,6 +258,7 @@ public sealed class SyncEngine(GraphClient graph)
         {
             // Também ao pausar ou cancelar: o que já foi feito não é refeito.
             state.Save();
+            index.Save();
         }
 
         Emit(ctx, force: true);
@@ -358,6 +371,7 @@ public sealed class SyncEngine(GraphClient graph)
             Done(LogKind.Upload, path, FormatSize.Of(l.Size));
         }
         ctx.Remote[path] = item;
+        ctx.Cloud.Put(item);
         Record(ctx, path, l, item);
     }
 
@@ -403,12 +417,22 @@ public sealed class SyncEngine(GraphClient graph)
         if (isLocal)
         {
             var target = ctx.LocalPath(path);
+            // Antes de mexer no computador, confirma na nuvem que o item sumiu mesmo.
+            var still = await graph.GetItemAsync(path, ct);
+            if (!hasLiveChildren && still is not null && still.Name == Path.GetFileName(target))
+            {
+                RemoteIndex.Reset();
+                ctx.Cloud.DeltaLink = null;
+                Info($"\"{path}\" ainda existe na nuvem; nada foi apagado.");
+                return;
+            }
             if (Directory.Exists(target))
             {
                 if (hasLiveChildren)
                 {
                     // A pasta sumiu da nuvem mas tem conteúdo mantido: recria lá.
                     var item = await graph.CreateFolderAsync(path, ct);
+                    ctx.Cloud.Put(item);
                     Record(ctx, path, Stat(target)!, item);
                     return;
                 }
@@ -434,6 +458,7 @@ public sealed class SyncEngine(GraphClient graph)
             }
             var entry = ctx.State.Entries[path];
             await graph.DeleteAsync(entry.RemoteId, ct);
+            ctx.Cloud.Remove(entry.RemoteId);
             if (!entry.IsFolder) { ctx.Deleted++; Done(LogKind.Delete, path, "na nuvem → lixeira do OneDrive"); }
         }
         ctx.State.Entries.Remove(path);
@@ -478,7 +503,9 @@ public sealed class SyncEngine(GraphClient graph)
         var parent = path[..slash];
         if (ctx.Remote.TryGetValue(parent, out var existing) && existing.IsFolder) return;
         await EnsureRemoteParentAsync(ctx, parent, ct);
-        ctx.Remote[parent] = await graph.CreateFolderAsync(parent, ct);
+        var created = await graph.CreateFolderAsync(parent, ct);
+        ctx.Cloud.Put(created);
+        ctx.Remote[parent] = created;
     }
 
     private static async Task<bool> SameContentAsync(RunContext ctx, string path, LocalItem l, DriveItem r, CancellationToken ct)
@@ -591,6 +618,7 @@ public sealed class SyncEngine(GraphClient graph)
     {
         private int _sinceSave;
         public SyncState State { get; } = state;
+        public RemoteIndex Cloud { get; } = RemoteIndex.Load();
         public Dictionary<string, DriveItem> Remote { get; } = new(StringComparer.Ordinal);
         public System.Diagnostics.Stopwatch SinceReport { get; } = System.Diagnostics.Stopwatch.StartNew();
         public int Uploaded, Downloaded, Deleted, Conflicts, Errors, Index, Count;

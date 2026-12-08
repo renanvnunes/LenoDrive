@@ -19,7 +19,7 @@ public sealed class AuthService(HttpClient http)
     private const string Scopes = "Files.ReadWrite offline_access";
 
     private readonly SemaphoreSlim _lock = new(1, 1);
-    private StoredToken? _token = LoadToken();
+    private StoredToken? _token = TokenStore.Load();
 
     public string ClientId { get; set; } = "";
 
@@ -76,6 +76,7 @@ public sealed class AuthService(HttpClient http)
         if (!query.TryGetValue("code", out var code))
             throw new InvalidOperationException("Resposta de login sem código.");
 
+        RemoteIndex.Reset(); // pode ser outra conta
         await RequestTokenAsync(new Dictionary<string, string>
         {
             ["client_id"] = ClientId,
@@ -90,7 +91,8 @@ public sealed class AuthService(HttpClient http)
     public void SignOut()
     {
         _token = null;
-        File.Delete(AppPaths.TokenFile);
+        TokenStore.Delete();
+        RemoteIndex.Reset();
     }
 
     /// <summary>Devolve um access token válido, renovando-o se estiver perto de expirar.</summary>
@@ -141,8 +143,7 @@ public sealed class AuthService(HttpClient http)
             RefreshToken = token.RefreshToken ?? _token?.RefreshToken ?? "",
             ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(token.ExpiresIn),
         };
-        AppPaths.WriteAtomic(AppPaths.TokenFile,
-            JsonSerializer.Serialize(_token, AppJsonContext.Default.StoredToken), privateFile: true);
+        TokenStore.Save(_token);
     }
 
     private static async Task<Dictionary<string, string>> WaitForRedirectAsync(List<TcpListener> listeners, CancellationToken ct)
@@ -202,15 +203,4 @@ public sealed class AuthService(HttpClient http)
 
     private static string Base64Url(byte[] bytes) =>
         Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-
-    private static StoredToken? LoadToken()
-    {
-        try
-        {
-            if (File.Exists(AppPaths.TokenFile))
-                return JsonSerializer.Deserialize(File.ReadAllText(AppPaths.TokenFile), AppJsonContext.Default.StoredToken);
-        }
-        catch (JsonException) { }
-        return null;
-    }
 }

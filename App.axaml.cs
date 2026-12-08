@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using LenoDrive.Services;
 using LenoDrive.ViewModels;
 using LenoDrive.Views;
@@ -28,7 +29,10 @@ public partial class App : Application
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             _vm = new MainViewModel();
             _window = new MainWindow { DataContext = _vm };
-            desktop.MainWindow = _window;
+            // Iniciado com o sistema: fica só na bandeja.
+            if (desktop.Args?.Contains("--background") != true)
+                desktop.MainWindow = _window;
+            SingleInstance.ShowRequested += () => Dispatcher.UIThread.Post(ShowWindow);
             CreateTrayIcon(desktop);
         }
 
@@ -59,6 +63,9 @@ public partial class App : Application
             else _vm.PauseCommand.Execute(null);
         };
 
+        var folder = new NativeMenuItem("Abrir pasta");
+        folder.Click += (_, _) => _vm?.OpenFolderCommand.Execute(null);
+
         // Linha de status no topo do menu (só informativa)
         var status = new NativeMenuItem("LenoDrive") { IsEnabled = false };
 
@@ -66,6 +73,7 @@ public partial class App : Application
         menu.Items.Add(status);
         menu.Items.Add(new NativeMenuItemSeparator());
         menu.Items.Add(open);
+        menu.Items.Add(folder);
         menu.Items.Add(sync);
         menu.Items.Add(pause);
         menu.Items.Add(new NativeMenuItemSeparator());
@@ -86,7 +94,8 @@ public partial class App : Application
         var vm = _vm!;
         void Update()
         {
-            tray.Icon = icons[vm.Status];
+            tray.Icon = icons[vm.IconStatus];
+            _window!.ShowStatus(vm.IconStatus, icons[vm.IconStatus]);
             var text = string.IsNullOrEmpty(vm.StatusText) ? "LenoDrive" : vm.StatusText;
             tray.ToolTipText = $"LenoDrive — {text}";
             status.Header = text;
@@ -98,7 +107,7 @@ public partial class App : Application
         {
             if (e.PropertyName is nameof(MainViewModel.StatusText) or nameof(MainViewModel.IsSyncing)
                 or nameof(MainViewModel.IsPaused)
-                or nameof(MainViewModel.Status) or nameof(MainViewModel.IsSignedIn))
+                or nameof(MainViewModel.IconStatus) or nameof(MainViewModel.IsSignedIn))
                 Update();
         };
         Update();

@@ -46,7 +46,7 @@
   </Grid>
 
   <!-- App (conectado) -->
-  <Grid IsVisible="{Binding IsSignedIn}" IsEnabled="{Binding !IsIgnoreOpen}" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="24,6,24,20">
+  <Grid IsVisible="{Binding IsSignedIn}" IsEnabled="{Binding !IsModalOpen}" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="24,6,24,20">
 
     <!-- Cabeçalho -->
     <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,22">
@@ -58,6 +58,9 @@
         </StackPanel>
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <TextBlock Classes="subtitle" Text="{Binding VersionText}" VerticalAlignment="Center" />
+        <Button Classes="pill" Content="Buscar atualizações" Command="{Binding SearchUpdateCommand}"
+                IsVisible="{Binding !HasUpdate}" />
         <Button Classes="pill primary" Content="{Binding UpdateText}" IsVisible="{Binding HasUpdate}"
                 Command="{Binding OpenUpdateCommand}" />
         <Button Classes="pill" Content="Sair" Command="{Binding SignOutCommand}" IsVisible="{Binding IsSignedIn}" />
@@ -73,8 +76,10 @@
             <TextBlock Classes="label" Text="{Binding LocalRoot}" TextTrimming="CharacterEllipsis" />
             <TextBlock Classes="hint" Text="Onde os arquivos ficam no seu computador" />
           </StackPanel>
-          <Button Grid.Column="1" Classes="pill" Content="Escolher…" VerticalAlignment="Center"
-                  Click="ChooseLocalFolder_Click" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Button Classes="pill" Content="Abrir pasta" Command="{Binding OpenFolderCommand}" />
+            <Button Classes="pill" Content="Escolher…" Click="ChooseLocalFolder_Click" />
+          </StackPanel>
         </Grid>
       </Border>
     </StackPanel>
@@ -208,10 +213,11 @@
 
     <!-- Rodapé -->
     <Grid Grid.Row="5" ColumnDefinitions="*,Auto,Auto" Margin="0,18,0,0">
-      <Button Classes="pill" Content="Itens ignorados…" HorizontalAlignment="Left" Command="{Binding OpenIgnoreCommand}" />
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" Margin="0,0,16,0" VerticalAlignment="Center">
-        <TextBlock Classes="label" Text="Sincronizar automaticamente" VerticalAlignment="Center" />
-        <ToggleSwitch IsChecked="{Binding AutoSync}" VerticalAlignment="Center" />
+      <Button Classes="pill" Content="Itens ignorados…" HorizontalAlignment="Left" VerticalAlignment="Center"
+              Command="{Binding OpenIgnoreCommand}" />
+      <StackPanel Grid.Column="1" Margin="0,0,16,0" VerticalAlignment="Center">
+        <CheckBox Content="Sincronizar automaticamente" FontSize="12" IsChecked="{Binding AutoSync}" />
+        <CheckBox Content="Iniciar com o sistema" FontSize="12" IsChecked="{Binding StartWithSystem}" />
       </StackPanel>
       <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
         <Button Classes="pill" Content="Pausar" Command="{Binding PauseCommand}" IsVisible="{Binding IsNotPaused}" />
@@ -243,7 +249,10 @@
         <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" Margin="0,14,0,0">
           <Button Classes="pill" Content="Repor padrões" HorizontalAlignment="Left"
                   Command="{Binding RestoreDefaultPatternsCommand}" />
-          <Button Grid.Column="1" Classes="pill primary" Content="Concluir" Command="{Binding CloseIgnoreCommand}" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+            <Button Classes="pill" Content="Limpar da nuvem…" Command="{Binding OpenCleanupCommand}" />
+            <Button Classes="pill primary" Content="Concluir" Command="{Binding CloseIgnoreCommand}" />
+          </StackPanel>
         </Grid>
         <ScrollViewer Margin="0,12,0,0">
           <ItemsControl ItemsSource="{Binding IgnoredPatterns}">
@@ -259,6 +268,39 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </ScrollViewer>
+      </DockPanel>
+    </Border>
+  </Border>
+
+  <!-- Ignorados que já estão na nuvem -->
+  <Border Background="#B3000000" IsVisible="{Binding IsCleanupOpen}">
+    <Border Classes="group" MaxWidth="640" MaxHeight="560" Margin="24" Padding="18">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,12">
+          <TextBlock Classes="h1" Text="Ignorados que estão na nuvem" />
+          <TextBlock Classes="hint" Text="{Binding CleanupText}" />
+          <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsCleaning}" />
+        </StackPanel>
+        <Grid DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto" Margin="0,14,0,0">
+          <Button Classes="pill" Content="Marcar todos" HorizontalAlignment="Left" Command="{Binding SelectAllCleanupCommand}" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+            <Button Classes="pill" Content="Fechar" Command="{Binding CloseCleanupCommand}" />
+            <Button Classes="pill danger" Content="Apagar marcados" Command="{Binding DeleteIgnoredCommand}"
+                    IsEnabled="{Binding !IsCleaning}" />
+          </StackPanel>
+        </Grid>
+        <ListBox ItemsSource="{Binding CleanupItems}" Background="Transparent">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:CleanupItem">
+              <CheckBox IsChecked="{Binding IsChecked}">
+                <StackPanel>
+                  <TextBlock Text="{Binding Path}" FontSize="12.5" Foreground="#F5F5F7" TextWrapping="Wrap" />
+                  <TextBlock Classes="hint" Text="{Binding Info}" />
+                </StackPanel>
+              </CheckBox>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
       </DockPanel>
     </Border>
   </Border>

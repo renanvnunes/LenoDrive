@@ -17,6 +17,17 @@ public partial class MainWindow : ChromeWindow
         WelcomeIconImage.Source = AppIcon.CreateBitmap(192);
     }
 
+    /// <summary>Reflete o estado no ícone da janela e no do cabeçalho.</summary>
+    public void ShowStatus(SyncStatus status, WindowIcon icon)
+    {
+        Icon = icon;
+        AppIconImage.Source = _headerIcons.TryGetValue(status, out var bitmap)
+            ? bitmap
+            : _headerIcons[status] = AppIcon.CreateBitmap(88, status);
+    }
+
+    private readonly Dictionary<SyncStatus, Avalonia.Media.Imaging.Bitmap> _headerIcons = [];
+
     /// <summary>Fechar a janela só a esconde; o app continua rodando na bandeja.</summary>
     protected override void OnClosing(WindowClosingEventArgs e)
     {

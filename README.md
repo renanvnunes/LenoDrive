@@ -18,8 +18,11 @@ Feito com [Avalonia](https://avaloniaui.net/) 12 e .NET 11, compilado com Native
 - **Ignorar arquivos e pastas** por nome, curinga (`*.log`) ou caminho. Já vem com as pastas de dependências e build mais comuns e o histórico do git (`.git`, `node_modules`, `dist`, `bin`, `obj`, `target`, `vendor`, `.venv`, `__pycache__`…).
 - **Andamento detalhado:** fase atual, progresso geral e do arquivo, velocidade, tempo restante, contadores e histórico com filtro de problemas.
 - **Selos no Nautilus:** verde para o que está sincronizado, azul para o que está sincronizando, cinza para o que não sincroniza (requer `python3-nautilus`; depois de instalar, rode `nautilus -q`).
+- **Sincronização incremental:** depois da primeira vez, só pede à nuvem o que mudou.
+- **Inicia com o sistema** (opcional), direto na bandeja, e **notifica** erros, conflitos e exclusões pendentes.
+- **Limpar da nuvem** o que já foi enviado e hoje está na lista de ignorados.
 - **Pausar e retomar** pela janela ou pela bandeja; a pausa continua valendo depois de reiniciar o app.
-- **Aviso de nova versão:** quando há release nova no GitHub, aparece um botão para baixar.
+- **Aviso de nova versão:** quando há release nova no GitHub, aparece um botão para baixar. A janela mostra a versão atual e permite buscar atualizações.
 - **Fica na bandeja,** com status no ícone (sincronizando, erro) e sincronização automática a cada 5 minutos ou quando algo muda na pasta.
 
 ## Requisitos
@@ -93,7 +96,8 @@ Se mais de 100 itens forem ser apagados de uma vez, nada é apagado até você e
 | Arquivo | Conteúdo |
 |---|---|
 | `~/.config/lenodrive/settings.json` | Pasta local, pastas selecionadas, itens ignorados, sincronização automática |
-| `~/.config/lenodrive/token.json` | Token de acesso (permissão 600, só o seu usuário lê) |
+| Chaveiro do sistema | Token de acesso (sem chaveiro, `~/.config/lenodrive/token.json` com permissão 600) |
+| `~/.local/state/lenodrive/remote-index.json` | Cópia da lista de arquivos da nuvem |
 | `~/.local/state/lenodrive/sync-state.json` | Estado da última sincronização |
 
 Para começar do zero, saia do app e apague essas pastas. Seus arquivos não são afetados.
@@ -111,8 +115,6 @@ Se preferir usar o seu:
 
 ## Limitações conhecidas
 
-- A cada rodada, as pastas selecionadas são listadas inteiras na nuvem. Com muitos milhares de arquivos isso fica lento.
-- O token fica em arquivo protegido, ainda não no chaveiro do sistema.
 - Nomes que diferem só em maiúsculas/minúsculas (permitidos no Linux, não no OneDrive) não são tratados.
 - Os selos aparecem só no Nautilus. A pasta fica verde mesmo que algum arquivo dentro dela ainda esteja pendente.
 

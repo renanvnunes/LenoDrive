@@ -31,12 +31,24 @@ public sealed class DriveItem
     [JsonPropertyName("file")] public FileFacet? File { get; set; }
     [JsonPropertyName("fileSystemInfo")] public FileSystemInfoFacet? FileSystemInfo { get; set; }
 
+    [JsonPropertyName("parentReference")] public ParentReference? ParentReference { get; set; }
+    [JsonPropertyName("deleted")] public Facet? Deleted { get; set; }
+    [JsonPropertyName("root")] public Facet? Root { get; set; }
+
     [JsonIgnore] public bool IsFolder => Folder is not null;
     [JsonIgnore] public bool IsFile => File is not null;
 
     /// <summary>Identifica a versão do conteúdo (cTag muda só quando o conteúdo muda).</summary>
     [JsonIgnore] public string Version => CTag ?? ETag ?? "";
 }
+
+public sealed class ParentReference
+{
+    [JsonPropertyName("id")] public string? Id { get; set; }
+}
+
+/// <summary>Marcador sem campos que interessem: só a presença importa.</summary>
+public sealed class Facet;
 
 public sealed class FolderFacet
 {
@@ -63,6 +75,7 @@ public sealed class ItemPage
 {
     [JsonPropertyName("value")] public List<DriveItem> Value { get; set; } = [];
     [JsonPropertyName("@odata.nextLink")] public string? NextLink { get; set; }
+    [JsonPropertyName("@odata.deltaLink")] public string? DeltaLink { get; set; }
 }
 
 public sealed class Drive

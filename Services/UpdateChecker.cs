@@ -15,8 +15,10 @@ public static class UpdateChecker
 
     public const string DownloadPage = $"https://github.com/{Repository}/releases/latest";
 
-    /// <summary>A versão nova, ou nulo se não houver (ou se não der para consultar).</summary>
-    public static async Task<string?> FindNewerAsync(HttpClient http)
+    public static string CurrentVersion { get; } = typeof(UpdateChecker).Assembly.GetName().Version!.ToString(3);
+
+    /// <summary>Se deu para consultar e, havendo, qual é a versão nova.</summary>
+    public static async Task<(bool Checked, string? Newer)> CheckAsync(HttpClient http)
     {
         try
         {
@@ -24,18 +26,16 @@ public static class UpdateChecker
             using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repository}/releases/latest");
             request.Headers.UserAgent.ParseAdd("LenoDrive"); // a API do GitHub exige
             using var response = await http.SendAsync(request, timeout.Token);
-            if (!response.IsSuccessStatusCode) return null;
+            if (!response.IsSuccessStatusCode) return (false, null);
 
             var json = await response.Content.ReadAsStringAsync(timeout.Token);
             var tag = JsonSerializer.Deserialize(json, AppJsonContext.Default.GitHubRelease)?.TagName.TrimStart('v');
-            var current = typeof(UpdateChecker).Assembly.GetName().Version!;
-            return Version.TryParse(tag, out var latest) && latest > new Version(current.Major, current.Minor, current.Build)
-                ? tag
-                : null;
+            if (!Version.TryParse(tag, out var latest)) return (false, null);
+            return (true, latest > Version.Parse(CurrentVersion) ? tag : null);
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException)
         {
-            return null; // sem internet: tenta de novo mais tarde
+            return (false, null); // sem internet: tenta de novo mais tarde
         }
     }
 }

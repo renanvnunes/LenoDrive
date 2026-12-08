@@ -12,6 +12,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
     private const int MaxLogLines = 500;
     private static readonly TimeSpan SpeedWindow = TimeSpan.FromSeconds(8);
 
+    private HttpClient _http = null!;
     private readonly AppSettings _settings = AppSettings.Load();
     private readonly AuthService _auth;
     private readonly GraphClient _graph;
@@ -29,6 +30,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
     private readonly Stopwatch _elapsed = new();
     private readonly Queue<(TimeSpan At, long Bytes)> _samples = new();
     private SyncProgress? _last;
+    private string _lastNotice = "";
 
     public MainViewModel()
     {
@@ -36,6 +38,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
         {
             Timeout = Timeout.InfiniteTimeSpan,
         };
+        _http = http;
         _auth = new AuthService(http)
         {
             ClientId = string.IsNullOrWhiteSpace(_settings.ClientId) ? AppSettings.DefaultClientId : _settings.ClientId,
@@ -48,6 +51,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
 
         LocalRoot = _settings.LocalRoot;
         AutoSync = _settings.AutoSync;
+        StartWithSystem = Desktop.StartsWithSystem;
         IsSignedIn = _auth.IsSignedIn;
         IsPaused = _settings.Paused;
         if (IsPaused) ShowPaused();
@@ -56,9 +60,9 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
         _clock.Tick += (_, _) => UpdateTiming();
 
         var updates = new DispatcherTimer { Interval = TimeSpan.FromHours(6) };
-        updates.Tick += (_, _) => _ = CheckUpdateAsync(http);
+        updates.Tick += (_, _) => _ = CheckUpdateAsync();
         updates.Start();
-        _ = CheckUpdateAsync(http);
+        _ = CheckUpdateAsync();
 
         _timer.Interval = TimeSpan.FromMinutes(Math.Max(1, _settings.IntervalMinutes));
         _timer.Tick += (_, _) => _ = SyncNowAsync();
@@ -93,10 +97,13 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
     public bool IsIdle => !IsSyncing;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsNotPaused), nameof(CanSync))]
+    [NotifyPropertyChangedFor(nameof(IsNotPaused), nameof(CanSync), nameof(IconStatus))]
     public partial bool IsPaused { get; set; }
 
     public bool IsNotPaused => !IsPaused;
+
+    /// <summary>Estado mostrado nos ícones (a pausa vale mais que o resultado da última rodada).</summary>
+    public SyncStatus IconStatus => IsPaused ? SyncStatus.Paused : Status;
     public bool CanSync => !IsSyncing && !IsPaused;
 
     [ObservableProperty] public partial bool IsBusy { get; set; }
@@ -104,7 +111,9 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
     [ObservableProperty] public partial string StatusText { get; set; } = "";
     [ObservableProperty] public partial string SelectionText { get; set; } = "";
 
-    [ObservableProperty] public partial SyncStatus Status { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IconStatus))]
+    public partial SyncStatus Status { get; set; }
     [ObservableProperty] public partial bool HasTransfer { get; set; }
     [ObservableProperty] public partial double ProgressPercent { get; set; }
 
@@ -129,12 +138,26 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
     [NotifyPropertyChangedFor(nameof(VisibleLog))]
     public partial bool OnlyProblems { get; set; }
 
+    [ObservableProperty] public partial bool StartWithSystem { get; set; }
+
+    // Limpeza dos ignorados que já estão na nuvem
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsModalOpen))]
+    public partial bool IsCleanupOpen { get; set; }
+    [ObservableProperty] public partial string CleanupText { get; set; } = "";
+    [ObservableProperty] public partial bool IsCleaning { get; set; }
+    public ObservableCollection<CleanupItem> CleanupItems { get; } = [];
+    public bool IsModalOpen => IsIgnoreOpen || IsCleanupOpen;
+
     // Nova versão
     [ObservableProperty] public partial bool HasUpdate { get; set; }
     [ObservableProperty] public partial string UpdateText { get; set; } = "";
+    public string VersionText { get; } = $"Versão {UpdateChecker.CurrentVersion}";
 
     // Itens ignorados
-    [ObservableProperty] public partial bool IsIgnoreOpen { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsModalOpen))]
+    public partial bool IsIgnoreOpen { get; set; }
     [ObservableProperty] public partial string NewPattern { get; set; } = "";
     [ObservableProperty] public partial string PatternError { get; set; } = "";
     public ObservableCollection<string> IgnoredPatterns { get; }
@@ -155,25 +178,160 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
 
     // ------------------------------------------------------------------ nova versão
 
-    private async Task CheckUpdateAsync(HttpClient http)
+    private async Task<(bool Checked, string? Newer)> CheckUpdateAsync()
     {
-        if (await UpdateChecker.FindNewerAsync(http) is not { } version) return;
-        UpdateText = $"Baixar versão {version}";
-        HasUpdate = true;
+        var result = await UpdateChecker.CheckAsync(_http);
+        if (result.Newer is { } version)
+        {
+            UpdateText = $"Baixar versão {version}";
+            HasUpdate = true;
+        }
+        return result;
+    }
+
+    /// <summary>Busca pedida pelo usuário: sempre responde, mesmo sem novidade.</summary>
+    [RelayCommand]
+    private async Task SearchUpdateAsync()
+    {
+        var (ok, newer) = await CheckUpdateAsync();
+        AddLog(!ok ? "Não foi possível verificar atualizações."
+            : newer is null ? $"Você já está na versão mais recente ({UpdateChecker.CurrentVersion})."
+            : $"Nova versão disponível: {newer}.");
     }
 
     [RelayCommand]
-    private void OpenUpdate()
+    private void OpenUpdate() => OpenExternal(UpdateChecker.DownloadPage);
+
+    [RelayCommand]
+    private void OpenFolder()
     {
+        try { Directory.CreateDirectory(LocalRoot); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        OpenExternal(LocalRoot);
+    }
+
+    private void OpenExternal(string target)
+    {
+        try { Desktop.Open(target); }
+        catch (Exception e) { AddLog($"Não foi possível abrir {target} ({e.Message})."); }
+    }
+
+    partial void OnStartWithSystemChanged(bool value)
+    {
+        if (value == Desktop.StartsWithSystem) return;
+        try { Desktop.SetStartWithSystem(value); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            AddLog($"Não foi possível mudar o início automático: {e.Message}");
+        }
+    }
+
+    // ------------------------------------------------------------------ notificações
+
+    private void NotifyProblems(SyncSummary summary)
+    {
+        var parts = new List<string>();
+        if (summary.BlockedDeletes.Count > 0) parts.Add($"{summary.BlockedDeletes.Count} exclusões aguardando confirmação");
+        if (summary.Conflicts > 0) parts.Add($"{summary.Conflicts} conflito(s)");
+        if (summary.Errors > 0) parts.Add($"{summary.Errors} erro(s)");
+        if (parts.Count == 0) _lastNotice = "";
+        else Notify("LenoDrive precisa de atenção", string.Join(", ", parts));
+    }
+
+    /// <summary>Não repete o mesmo aviso a cada rodada.</summary>
+    private void Notify(string title, string body)
+    {
+        var notice = title + body;
+        if (notice == _lastNotice) return;
+        _lastNotice = notice;
+        Desktop.Notify(title, body);
+    }
+
+    // ------------------------------------------------------------------ ignorados que já estão na nuvem
+
+    [RelayCommand]
+    private async Task OpenCleanupAsync()
+    {
+        IsIgnoreOpen = false;
+        SaveIgnored();
+        CleanupItems.Clear();
+        CleanupText = "Procurando na nuvem…";
+        IsCleanupOpen = true;
+        if (IsSyncing)
+        {
+            CleanupText = "Há uma sincronização em andamento. Pause e abra de novo.";
+            return;
+        }
+        IsCleaning = true;
         try
         {
-            Process.Start(new ProcessStartInfo("xdg-open", UpdateChecker.DownloadPage))?.Dispose();
+            var folders = AppSettings.Normalize(_settings.SelectedFolders);
+            var rules = new IgnoreRules(_settings.IgnoredPatterns);
+            var found = await Task.Run(async () =>
+            {
+                var index = RemoteIndex.Load();
+                await index.RefreshAsync(_graph, _ => { }, CancellationToken.None);
+                return index.FindIgnored(folders, rules);
+            });
+            foreach (var (id, path, size, files) in found.OrderByDescending(f => f.Size))
+                CleanupItems.Add(new CleanupItem(id, path, $"{files} arquivo(s) · {FormatSize.Of(size)}"));
+            CleanupText = CleanupItems.Count == 0
+                ? "Nenhum item ignorado foi encontrado na nuvem."
+                : "Marque o que apagar. Vai para a lixeira do OneDrive; o seu computador não muda. " +
+                  "Cuidado: o que só existe na nuvem deixa de estar disponível fora da lixeira.";
         }
         catch (Exception e)
         {
-            AddLog($"Não foi possível abrir o navegador ({e.Message}). Acesse {UpdateChecker.DownloadPage}");
+            CleanupText = $"Não foi possível consultar a nuvem: {e.Message}";
+        }
+        finally
+        {
+            IsCleaning = false;
         }
     }
+
+    [RelayCommand]
+    private void SelectAllCleanup()
+    {
+        var value = CleanupItems.Any(i => !i.IsChecked);
+        foreach (var item in CleanupItems) item.IsChecked = value;
+    }
+
+    [RelayCommand]
+    private async Task DeleteIgnoredAsync()
+    {
+        var selected = CleanupItems.Where(i => i.IsChecked).ToList();
+        if (selected.Count == 0 || IsSyncing || IsCleaning) return;
+        IsCleaning = true;
+        var done = 0;
+        try
+        {
+            var index = RemoteIndex.Load();
+            foreach (var item in selected)
+            {
+                if (!IsCleanupOpen) break; // fechar a tela interrompe
+                CleanupText = $"Apagando {done + 1} de {selected.Count}: {item.Path}";
+                await _graph.DeleteAsync(item.Id, CancellationToken.None);
+                index.Remove(item.Id);
+                CleanupItems.Remove(item);
+                done++;
+            }
+            index.Save();
+            CleanupText = $"{done} item(ns) enviados para a lixeira do OneDrive.";
+        }
+        catch (Exception e)
+        {
+            CleanupText = $"Parou após {done} item(ns): {e.Message}";
+        }
+        finally
+        {
+            IsCleaning = false;
+            if (done > 0) AddLog($"{done} item(ns) ignorados apagados da nuvem.");
+        }
+    }
+
+    [RelayCommand]
+    private void CloseCleanup() => IsCleanupOpen = false;
 
     // ------------------------------------------------------------------ conta
 
@@ -217,6 +375,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
         _syncCts?.Cancel();
         _auth.SignOut();
         IsSignedIn = false;
+        Status = SyncStatus.Idle;
         AccountText = "Não conectado";
         Folders.Clear();
         ApplyAutoSync();
@@ -342,7 +501,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
 
     private async Task RunSyncAsync(bool allowMassDelete)
     {
-        if (!IsSignedIn || IsPaused) return;
+        if (!IsSignedIn || IsPaused || IsCleaning) return;
         if (IsSyncing)
         {
             _rerunRequested = true;
@@ -355,6 +514,8 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
         _syncCts = new CancellationTokenSource();
         StatusText = "Sincronizando…";
         var hadErrors = false;
+        var completed = false;
+        var needsAttention = false;
         try
         {
             do
@@ -366,6 +527,8 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
                 allowMassDelete = false; // a confirmação vale só para uma rodada
                 var summary = await Task.Run(() => _engine.RunAsync(settings, allow, _syncCts.Token));
                 SetBlockedDeletes(summary.BlockedDeletes);
+                NotifyProblems(summary);
+                needsAttention = summary.BlockedDeletes.Count > 0;
                 hadErrors = summary.Errors > 0;
                 var parts = new List<string>();
                 if (summary.Uploaded > 0) parts.Add($"{summary.Uploaded} enviado(s)");
@@ -379,6 +542,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
                 DetailText = $"{DateTime.Now:HH:mm} · durou {FormatDuration(_elapsed.Elapsed)}" +
                              (_last is { } p ? $" · {p.CloudItems} itens na nuvem, {p.LocalItems} no computador" : "");
             } while (_rerunRequested && !_syncCts.IsCancellationRequested);
+            completed = true;
 
             StatusText = hadErrors
                 ? $"Concluído com erros às {DateTime.Now:HH:mm}"
@@ -405,6 +569,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
         catch (Exception e)
         {
             AddLog(new LogEntry(LogKind.Error, "Sincronização interrompida", e.Message));
+            Notify("Sincronização interrompida", e.Message);
             StatusText = HeadlineText = "Erro na última sincronização";
             DetailText = e.Message;
             hadErrors = true;
@@ -415,7 +580,9 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
             _syncCts = null;
             IsSyncing = false;
             HasTransfer = false;
-            Status = hadErrors ? SyncStatus.Error : SyncStatus.Idle;
+            Status = hadErrors || needsAttention ? SyncStatus.Error
+                : completed && IsSignedIn ? SyncStatus.Synced
+                : SyncStatus.Idle;
             _clock.Stop();
             _elapsed.Stop();
             TimingText = "";
@@ -536,13 +703,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
     private void CloseIgnore()
     {
         IsIgnoreOpen = false;
-        if (IgnoredPatterns.SequenceEqual(_settings.IgnoredPatterns)) return;
-
-        // Lista nova (em vez de alterar a antiga), que pode estar em uso pela sincronização.
-        _settings.IgnoredPatterns = [.. IgnoredPatterns];
-        _settings.Save();
-        ApplyAutoSync();
-        AddLog("Lista de ignorados atualizada.");
+        if (!SaveIgnored()) return;
         if (IsSyncing)
         {
             _restartRequested = true;
@@ -552,6 +713,17 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
         {
             _ = SyncNowAsync();
         }
+    }
+
+    private bool SaveIgnored()
+    {
+        if (IgnoredPatterns.SequenceEqual(_settings.IgnoredPatterns)) return false;
+        // Lista nova (em vez de alterar a antiga), que pode estar em uso pela sincronização.
+        _settings.IgnoredPatterns = [.. IgnoredPatterns];
+        _settings.Save();
+        ApplyAutoSync();
+        AddLog("Lista de ignorados atualizada.");
+        return true;
     }
 
     [RelayCommand]
@@ -611,6 +783,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
     private async Task ResumeAsync()
     {
         SetPaused(false);
+        if (!IsSyncing) Status = SyncStatus.Idle;
         ApplyAutoSync();
         StatusText = HeadlineText = "Aguardando sincronização";
         DetailText = "";
@@ -672,8 +845,10 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
 
     private void HandleAuthLost(Exception e)
     {
+        Notify("LenoDrive desconectado", e.Message);
         AddLog(e.Message);
         IsSignedIn = false;
+        Status = SyncStatus.Error;
         AccountText = "Não conectado";
         ApplyAutoSync();
     }
@@ -701,4 +876,16 @@ public enum SyncStatus
     Idle,
     Syncing,
     Error,
+    Synced,
+    Paused,
+}
+
+/// <summary>Um item ignorado que existe na nuvem.</summary>
+public partial class CleanupItem(string id, string path, string info) : ViewModelBase
+{
+    public string Id { get; } = id;
+    public string Path { get; } = path;
+    public string Info { get; } = info;
+
+    [ObservableProperty] public partial bool IsChecked { get; set; }
 }

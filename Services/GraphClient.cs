@@ -15,7 +15,7 @@ public sealed class GraphException(HttpStatusCode status, string message) : Exce
 public sealed class GraphClient(HttpClient http, AuthService auth)
 {
     private const string Base = "https://graph.microsoft.com/v1.0/me/drive";
-    private const string Select = "$select=id,name,size,eTag,cTag,lastModifiedDateTime,folder,file,fileSystemInfo";
+    private const string Select = "$select=id,name,size,eTag,cTag,lastModifiedDateTime,folder,file,fileSystemInfo,parentReference";
     private const long SimpleUploadLimit = 4 * 1024 * 1024;
     private const int ChunkSize = 320 * 1024 * 32; // 10 MiB, múltiplo de 320 KiB como a API exige
 
@@ -36,25 +36,9 @@ public sealed class GraphClient(HttpClient http, AuthService auth)
         return items;
     }
 
-    /// <summary>
-    /// Lista recursivamente uma pasta, entregando (caminho relativo à raiz do drive, item).
-    /// Se <paramref name="onItem"/> devolver falso para uma pasta, o conteúdo dela nem é pedido à API.
-    /// </summary>
-    public async Task ListRecursiveAsync(string path, Func<string, DriveItem, bool> onItem, CancellationToken ct)
-    {
-        var queue = new Queue<string>();
-        queue.Enqueue(path);
-        while (queue.Count > 0)
-        {
-            var current = queue.Dequeue();
-            foreach (var item in await ListChildrenAsync(current, ct))
-            {
-                if (!item.IsFile && !item.IsFolder) continue; // ignora pacotes (ex.: blocos do OneNote)
-                var rel = current.Length == 0 ? item.Name : $"{current}/{item.Name}";
-                if (onItem(rel, item) && item.IsFolder) queue.Enqueue(rel);
-            }
-        }
-    }
+    /// <summary>Uma página das mudanças na nuvem (<paramref name="link"/> nulo = tudo).</summary>
+    public Task<ItemPage> DeltaAsync(string? link, CancellationToken ct) =>
+        GetJsonAsync(link ?? $"{Base}/root/delta?{Select},deleted,root", AppJsonContext.Default.ItemPage, ct);
 
     public async Task<DriveItem?> GetItemAsync(string path, CancellationToken ct)
     {

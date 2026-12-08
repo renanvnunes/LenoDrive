@@ -50,13 +50,20 @@ internal static class AppIcon
 
     }
 
-    /// <summary>Selo no canto inferior direito: setas circulares ao sincronizar, "!" vermelho em erro.</summary>
+    /// <summary>Selo no canto inferior direito: setas ao sincronizar, ✓ sincronizado, ‖ pausado, ! em erro.</summary>
     private static void DrawBadge(DrawingContext ctx, ViewModels.SyncStatus status)
     {
         if (status == ViewModels.SyncStatus.Idle) return;
         var center = new Point(76, 76);
         var error = status == ViewModels.SyncStatus.Error;
-        ctx.DrawEllipse(new SolidColorBrush(error ? Color.Parse("#E81123") : Colors.White),
+        var fill = status switch
+        {
+            ViewModels.SyncStatus.Error => Color.Parse("#E81123"),
+            ViewModels.SyncStatus.Synced => Color.Parse("#2EA44F"),
+            ViewModels.SyncStatus.Paused => Color.Parse("#F7A000"),
+            _ => Colors.White,
+        };
+        ctx.DrawEllipse(new SolidColorBrush(fill),
             new Pen(new SolidColorBrush(Color.Parse("#141416")), 5), center, 22, 22);
 
         if (error)
@@ -64,6 +71,20 @@ internal static class AppIcon
             var pen = new Pen(Brushes.White, 7, lineCap: PenLineCap.Round);
             ctx.DrawLine(pen, new Point(76, 63), new Point(76, 78));
             ctx.DrawEllipse(Brushes.White, null, new Point(76, 89), 4, 4);
+            return;
+        }
+
+        var white = new Pen(Brushes.White, 7, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        if (status == ViewModels.SyncStatus.Synced)
+        {
+            ctx.DrawLine(white, new Point(66, 77), new Point(73, 84));
+            ctx.DrawLine(white, new Point(73, 84), new Point(87, 69));
+            return;
+        }
+        if (status == ViewModels.SyncStatus.Paused)
+        {
+            ctx.DrawLine(white, new Point(70, 67), new Point(70, 85));
+            ctx.DrawLine(white, new Point(82, 67), new Point(82, 85));
             return;
         }
 

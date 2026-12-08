@@ -35,6 +35,13 @@ sealed class Program
             return 0;
         }
 
+        using var instance = LenoDrive.Services.SingleInstance.Acquire();
+        if (instance is null)
+        {
+            LenoDrive.Services.SingleInstance.ShowOther();
+            return 0;
+        }
+
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

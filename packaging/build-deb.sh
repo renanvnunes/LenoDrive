@@ -66,8 +66,8 @@ Version: $VERSION
 Architecture: $ARCH
 Maintainer: Renan Nunes <renan@lenodrive.invalid>
 Installed-Size: $SIZE_KB
-Depends: libc6, libx11-6, libxrandr2, libxi6, libxcursor1, libice6, libsm6, libfontconfig1, zlib1g, xdg-utils
-Recommends: python3-nautilus
+Depends: libc6, libx11-6, libxrandr2, libxi6, libxcursor1, libice6, libsm6, libfontconfig1, zlib1g, xdg-utils, libsecret-tools
+Recommends: python3-nautilus, libnotify-bin
 Section: net
 Priority: optional
 Homepage: https://github.com
