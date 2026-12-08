@@ -112,13 +112,18 @@
         </Grid>
 
         <WrapPanel>
-          <TextBlock Classes="counter" Text="{Binding UploadedCount, StringFormat='↑ Enviados: {0}'}" />
-          <TextBlock Classes="counter" Text="{Binding DownloadedCount, StringFormat='↓ Baixados: {0}'}" />
-          <TextBlock Classes="counter" Text="{Binding DeletedCount, StringFormat='Apagados: {0}'}" />
-          <TextBlock Classes="counter" Text="{Binding ConflictCount, StringFormat='Conflitos: {0}'}" />
-          <TextBlock Classes="counter" Text="{Binding ErrorCount, StringFormat='Erros: {0}'}" />
-          <TextBlock Classes="counter" Text="{Binding IgnoredCount, StringFormat='Ignorados: {0}'}"
-                     ToolTip.Tip="Arquivos e pastas pulados pelas regras (uma pasta conta como um)" />
+          <Button Classes="counter" Content="{Binding UploadedCount, StringFormat='↑ Enviados: {0}'}"
+                  Command="{Binding OpenDetailCommand}" CommandParameter="Upload" ToolTip.Tip="Ver a lista" />
+          <Button Classes="counter" Content="{Binding DownloadedCount, StringFormat='↓ Baixados: {0}'}"
+                  Command="{Binding OpenDetailCommand}" CommandParameter="Download" ToolTip.Tip="Ver a lista" />
+          <Button Classes="counter" Content="{Binding DeletedCount, StringFormat='Apagados: {0}'}"
+                  Command="{Binding OpenDetailCommand}" CommandParameter="Delete" ToolTip.Tip="Ver a lista" />
+          <Button Classes="counter" Content="{Binding ConflictCount, StringFormat='Conflitos: {0}'}"
+                  Command="{Binding OpenDetailCommand}" CommandParameter="Conflict" ToolTip.Tip="Ver a lista" />
+          <Button Classes="counter" Content="{Binding ErrorCount, StringFormat='Erros: {0}'}"
+                  Command="{Binding OpenDetailCommand}" CommandParameter="Error" ToolTip.Tip="Ver a lista" />
+          <Button Classes="counter" Content="{Binding IgnoredCount, StringFormat='Ignorados: {0}'}"
+                  Command="{Binding OpenDetailCommand}" CommandParameter="Ignored" ToolTip.Tip="Arquivos e pastas pulados pelas regras (uma pasta conta como um). Clique para ver a lista" />
         </WrapPanel>
       </StackPanel>
     </Border>
@@ -301,6 +306,33 @@
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
+      </DockPanel>
+    </Border>
+  </Border>
+  <!-- Lista de um contador (só visualização) -->
+  <Border Background="#B3000000" IsVisible="{Binding IsDetailOpen}">
+    <Border Classes="group" MaxWidth="640" MaxHeight="520" Margin="24" Padding="18">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Top" Classes="h1" Text="{Binding DetailTitle}" />
+        <TextBlock DockPanel.Dock="Top" Classes="hint" Margin="0,4,0,10" Text="Itens da rodada atual ou da última" />
+        <Button DockPanel.Dock="Bottom" Classes="pill primary" Content="Fechar" HorizontalAlignment="Right"
+                Margin="0,14,0,0" Command="{Binding CloseDetailCommand}" />
+        <Panel MinHeight="160">
+          <TextBlock Classes="hint" Text="Nenhum item" IsVisible="{Binding IsDetailEmpty}"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+          <ListBox ItemsSource="{Binding DetailItems}" Background="Transparent"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:RunItem">
+                <StackPanel ToolTip.Tip="{Binding Path}">
+                  <TextBlock Text="{Binding Path}" FontSize="12.5" Foreground="#E5E5EA" TextWrapping="Wrap" />
+                  <TextBlock Classes="hint" Text="{Binding Detail}" TextWrapping="Wrap"
+                             IsVisible="{Binding Detail, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Panel>
       </DockPanel>
     </Border>
   </Border>

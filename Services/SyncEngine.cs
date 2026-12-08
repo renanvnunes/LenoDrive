@@ -37,6 +37,8 @@ public sealed class SyncEngine(GraphClient graph)
 
     public event Action<LogEntry>? Log;
     public event Action<SyncProgress>? Progress;
+    /// <summary>Cada arquivo ou pasta pulado pelas regras, uma vez por rodada.</summary>
+    public event Action<string>? Skipped;
 
     /// <summary>
     /// Esquece o estado salvo dos caminhos indicados. Na próxima sincronização eles são tratados
@@ -92,7 +94,7 @@ public sealed class SyncEngine(GraphClient graph)
         {
             if (IsIgnored(path)) return true;
             if (!rules.Matches(path)) return false;
-            ignored.Add(path);
+            if (ignored.Add(path)) Skipped?.Invoke(path);
             ctx.Ignored = ignored.Count;
             return true;
         }

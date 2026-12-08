@@ -48,6 +48,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
         _engine = new SyncEngine(_graph);
         _engine.Log += entry => Dispatcher.UIThread.Post(() => AddLog(entry));
         _engine.Progress += p => Dispatcher.UIThread.Post(() => OnProgress(p));
+        _engine.Skipped += path => Dispatcher.UIThread.Post(() => _ignoredItems.Add(new RunItem(path, "")));
         _selected = new HashSet<string>(_settings.SelectedFolders, StringComparer.Ordinal);
 
         LocalRoot = _settings.LocalRoot;
@@ -148,7 +149,45 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
     [ObservableProperty] public partial string CleanupText { get; set; } = "";
     [ObservableProperty] public partial bool IsCleaning { get; set; }
     public ObservableCollection<CleanupItem> CleanupItems { get; } = [];
-    public bool IsModalOpen => IsIgnoreOpen || IsCleanupOpen;
+    public bool IsModalOpen => IsIgnoreOpen || IsCleanupOpen || IsDetailOpen;
+
+    // Lista de um contador (só visualização)
+    private readonly Dictionary<LogKind, List<RunItem>> _runItems = [];
+    private readonly List<RunItem> _ignoredItems = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsModalOpen))]
+    public partial bool IsDetailOpen { get; set; }
+
+    [ObservableProperty] public partial string DetailTitle { get; set; } = "";
+    [ObservableProperty] public partial IReadOnlyList<RunItem> DetailItems { get; set; } = [];
+    [ObservableProperty] public partial bool IsDetailEmpty { get; set; }
+
+    /// <param name="kind">Nome de um <see cref="LogKind"/> ou "Ignored".</param>
+    [RelayCommand]
+    private void OpenDetail(string kind)
+    {
+        var isKind = Enum.TryParse<LogKind>(kind, out var k);
+        DetailTitle = !isKind ? "Ignorados" : k switch
+        {
+            LogKind.Upload => "Enviados",
+            LogKind.Download => "Baixados",
+            LogKind.Delete => "Apagados",
+            LogKind.Conflict => "Conflitos",
+            _ => "Erros",
+        };
+        // Cópia do momento do clique: a lista não muda enquanto está aberta.
+        DetailItems = !isKind ? [.. _ignoredItems] : _runItems.TryGetValue(k, out var items) ? [.. items] : [];
+        IsDetailEmpty = DetailItems.Count == 0;
+        IsDetailOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseDetail()
+    {
+        IsDetailOpen = false;
+        DetailItems = [];
+    }
 
     // Nova versão
     [ObservableProperty] public partial bool HasUpdate { get; set; }
@@ -662,6 +701,8 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
         IsOverallUnknown = true;
         OverallPercent = 0;
         UploadedCount = DownloadedCount = DeletedCount = ConflictCount = ErrorCount = IgnoredCount = 0;
+        _runItems.Clear();
+        _ignoredItems.Clear();
     }
 
     private void OnProgress(SyncProgress p)
@@ -912,6 +953,11 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
 
     private void AddLog(LogEntry entry)
     {
+        if (entry.Kind != LogKind.Info)
+        {
+            if (!_runItems.TryGetValue(entry.Kind, out var items)) _runItems[entry.Kind] = items = [];
+            items.Add(new RunItem(entry.Text, entry.Detail));
+        }
         var item = new LogItem(entry, DateTime.Now);
         Prepend(_log, item);
         if (entry.Kind is LogKind.Error or LogKind.Conflict)
@@ -925,6 +971,9 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
             list.RemoveAt(list.Count - 1);
     }
 }
+
+/// <summary>Uma linha da lista aberta por um contador.</summary>
+public sealed record RunItem(string Path, string Detail);
 
 public enum SyncStatus
 {
