@@ -51,6 +51,14 @@ public partial class App : Application
             desktop.Shutdown();
         };
 
+        var pause = new NativeMenuItem("Pausar");
+        pause.Click += (_, _) =>
+        {
+            if (_vm is null) return;
+            if (_vm.IsPaused) _vm.ResumeCommand.Execute(null);
+            else _vm.PauseCommand.Execute(null);
+        };
+
         // Linha de status no topo do menu (só informativa)
         var status = new NativeMenuItem("LenoDrive") { IsEnabled = false };
 
@@ -59,6 +67,7 @@ public partial class App : Application
         menu.Items.Add(new NativeMenuItemSeparator());
         menu.Items.Add(open);
         menu.Items.Add(sync);
+        menu.Items.Add(pause);
         menu.Items.Add(new NativeMenuItemSeparator());
         menu.Items.Add(quit);
 
@@ -81,11 +90,14 @@ public partial class App : Application
             var text = string.IsNullOrEmpty(vm.StatusText) ? "LenoDrive" : vm.StatusText;
             tray.ToolTipText = $"LenoDrive — {text}";
             status.Header = text;
-            sync.IsEnabled = vm.IsSignedIn && !vm.IsSyncing;
+            sync.IsEnabled = vm.IsSignedIn && vm.CanSync;
+            pause.Header = vm.IsPaused ? "Retomar" : "Pausar";
+            pause.IsEnabled = vm.IsSignedIn;
         }
         vm.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(MainViewModel.StatusText) or nameof(MainViewModel.IsSyncing)
+                or nameof(MainViewModel.IsPaused)
                 or nameof(MainViewModel.Status) or nameof(MainViewModel.IsSignedIn))
                 Update();
         };

@@ -49,6 +49,8 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
         LocalRoot = _settings.LocalRoot;
         AutoSync = _settings.AutoSync;
         IsSignedIn = _auth.IsSignedIn;
+        IsPaused = _settings.Paused;
+        if (IsPaused) ShowPaused();
 
         IgnoredPatterns = new ObservableCollection<string>(_settings.IgnoredPatterns);
         _clock.Tick += (_, _) => UpdateTiming();
@@ -85,10 +87,17 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
     [ObservableProperty] public partial string AccountText { get; set; } = "Não conectado";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsIdle))]
+    [NotifyPropertyChangedFor(nameof(IsIdle), nameof(CanSync))]
     public partial bool IsSyncing { get; set; }
 
     public bool IsIdle => !IsSyncing;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNotPaused), nameof(CanSync))]
+    public partial bool IsPaused { get; set; }
+
+    public bool IsNotPaused => !IsPaused;
+    public bool CanSync => !IsSyncing && !IsPaused;
 
     [ObservableProperty] public partial bool IsBusy { get; set; }
     [ObservableProperty] public partial string SignInError { get; set; } = "";
@@ -333,7 +342,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
 
     private async Task RunSyncAsync(bool allowMassDelete)
     {
-        if (!IsSignedIn) return;
+        if (!IsSignedIn || IsPaused) return;
         if (IsSyncing)
         {
             _rerunRequested = true;
@@ -377,9 +386,16 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
         }
         catch (OperationCanceledException)
         {
-            AddLog("Sincronização cancelada.");
-            StatusText = HeadlineText = "Sincronização cancelada";
-            DetailText = "";
+            if (IsPaused)
+            {
+                ShowPaused();
+            }
+            else
+            {
+                AddLog("Sincronização cancelada.");
+                StatusText = HeadlineText = "Sincronização cancelada";
+                DetailText = "";
+            }
         }
         catch (AuthRequiredException e)
         {
@@ -403,6 +419,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
             _clock.Stop();
             _elapsed.Stop();
             TimingText = "";
+            if (IsPaused) ShowPaused(); // pausa pedida quando a rodada já estava terminando
         }
 
         // As regras de ignorados mudaram no meio da rodada: recomeça já com as novas.
@@ -580,6 +597,42 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
     }
 
     [RelayCommand]
+    private void Pause()
+    {
+        SetPaused(true);
+        _debounce.Stop();
+        _syncCts?.Cancel();
+        ApplyAutoSync();
+        ShowPaused();
+        AddLog("Sincronização pausada.");
+    }
+
+    [RelayCommand]
+    private async Task ResumeAsync()
+    {
+        SetPaused(false);
+        ApplyAutoSync();
+        StatusText = HeadlineText = "Aguardando sincronização";
+        DetailText = "";
+        AddLog("Sincronização retomada.");
+        // A rodada pausada pode ainda estar encerrando: nesse caso, recomeça quando ela sair.
+        if (IsSyncing) _restartRequested = true;
+        else await SyncNowAsync();
+    }
+
+    private void SetPaused(bool paused)
+    {
+        IsPaused = _settings.Paused = paused;
+        _settings.Save();
+    }
+
+    private void ShowPaused()
+    {
+        StatusText = HeadlineText = "Sincronização pausada";
+        DetailText = "Clique em Retomar para continuar";
+    }
+
+    [RelayCommand]
     private void CancelSync() => _syncCts?.Cancel();
 
     private void ApplyAutoSync()
@@ -587,7 +640,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
         _watcher?.Dispose();
         _watcher = null;
         _timer.Stop();
-        if (!AutoSync || !IsSignedIn) return;
+        if (!AutoSync || !IsSignedIn || IsPaused) return;
 
         _timer.Start();
         try

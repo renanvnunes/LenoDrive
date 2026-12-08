@@ -22,6 +22,9 @@ public sealed class AppSettings
     /// <summary>Nomes de arquivos e pastas que não sincronizam (ver <see cref="IgnoreRules"/>).</summary>
     public List<string> IgnoredPatterns { get; set; } = [.. IgnoreRules.Defaults];
 
+    /// <summary>Nada sincroniza até o usuário retomar (vale também depois de reiniciar o app).</summary>
+    public bool Paused { get; set; }
+
     public bool AutoSync { get; set; } = true;
 
     public int IntervalMinutes { get; set; } = 5;

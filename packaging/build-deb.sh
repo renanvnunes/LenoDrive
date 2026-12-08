@@ -27,6 +27,13 @@ ln -s ../lib/lenodrive/lenodrive "$BUILD/usr/bin/lenodrive"
 echo "==> Gerando ícones"
 "$ROOT/dist/publish/lenodrive" --export-icons "$BUILD/usr/share/icons/hicolor"
 
+# Selos de sincronização no Nautilus
+install -D -m 644 "$ROOT/packaging/nautilus/lenodrive.py" "$BUILD/usr/share/nautilus-python/extensions/lenodrive.py"
+for icon in synced ignored; do
+  install -D -m 644 "$ROOT/packaging/nautilus/lenodrive-$icon.svg" \
+    "$BUILD/usr/share/icons/hicolor/scalable/emblems/lenodrive-$icon.svg"
+done
+
 cat > "$BUILD/usr/share/applications/lenodrive.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
@@ -60,6 +67,7 @@ Architecture: $ARCH
 Maintainer: Renan Nunes <renan@lenodrive.invalid>
 Installed-Size: $SIZE_KB
 Depends: libc6, libx11-6, libxrandr2, libxi6, libxcursor1, libice6, libsm6, libfontconfig1, zlib1g, xdg-utils
+Recommends: python3-nautilus
 Section: net
 Priority: optional
 Homepage: https://github.com

@@ -146,63 +146,71 @@ public sealed class SyncEngine(GraphClient graph)
         ctx.Phase = SyncPhase.Syncing;
         Emit(ctx, force: true);
 
-        // Fase 1: criações e atualizações, de pais para filhos.
-        foreach (var path in paths)
-        {
-            ct.ThrowIfCancellationRequested();
-            local.TryGetValue(path, out var l);
-            remote.TryGetValue(path, out var r);
-            state.Entries.TryGetValue(path, out var b);
-            var planned = 0L;
-            if (IsActionable(l, r, b))
-            {
-                ctx.Index++;
-                planned = PlannedBytes(l, r, b);
-            }
-            ctx.CurrentPlanned = planned;
-            try
-            {
-                await ReconcileAsync(ctx, path, l, r, b, pendingDeletes, ct);
-            }
-            catch (Exception e) when (e is not OperationCanceledException and not AuthRequiredException)
-            {
-                ctx.Errors++;
-                Fail(path, e.Message);
-            }
-            ctx.BytesBefore += planned;
-            ctx.CurrentPath = null;
-            if (planned > 0) Emit(ctx);
-            ctx.SaveEvery(20);
-        }
-
-        // Proteção: muitas exclusões de uma vez costumam indicar algo errado. Só passa com confirmação.
         List<string> blocked = [];
-        if (!allowMassDelete && pendingDeletes.Count > MassDeleteThreshold && pendingDeletes.Count > state.Entries.Count / 2)
+        try
         {
-            blocked = pendingDeletes.Select(d => d.Path).ToList();
-            Log?.Invoke(new LogEntry(LogKind.Conflict, $"{pendingDeletes.Count} exclusões aguardando confirmação", "Nenhuma foi feita."));
-            pendingDeletes.Clear();
+            // Fase 1: criações e atualizações, de pais para filhos.
+            foreach (var path in paths)
+            {
+                ct.ThrowIfCancellationRequested();
+                local.TryGetValue(path, out var l);
+                remote.TryGetValue(path, out var r);
+                state.Entries.TryGetValue(path, out var b);
+                var planned = 0L;
+                if (IsActionable(l, r, b))
+                {
+                    ctx.Index++;
+                    planned = PlannedBytes(l, r, b);
+                }
+                ctx.CurrentPlanned = planned;
+                try
+                {
+                    await ReconcileAsync(ctx, path, l, r, b, pendingDeletes, ct);
+                }
+                catch (Exception e) when (e is not OperationCanceledException and not AuthRequiredException)
+                {
+                    ctx.Errors++;
+                    Fail(path, e.Message);
+                }
+                ctx.BytesBefore += planned;
+                ctx.CurrentPath = null;
+                if (planned > 0) Emit(ctx);
+                ctx.SaveEvery(20);
+            }
+
+            // Proteção: muitas exclusões de uma vez costumam indicar algo errado. Só passa com confirmação.
+            blocked = [];
+            if (!allowMassDelete && pendingDeletes.Count > MassDeleteThreshold && pendingDeletes.Count > state.Entries.Count / 2)
+            {
+                blocked = pendingDeletes.Select(d => d.Path).ToList();
+                Log?.Invoke(new LogEntry(LogKind.Conflict, $"{pendingDeletes.Count} exclusões aguardando confirmação", "Nenhuma foi feita."));
+                pendingDeletes.Clear();
+            }
+
+            // Fase 2: exclusões, de filhos para pais.
+            if (pendingDeletes.Count > 0) ctx.Phase = SyncPhase.Deleting;
+            Emit(ctx, force: true);
+            foreach (var (path, isLocal) in pendingDeletes.OrderByDescending(d => d.Path, StringComparer.Ordinal))
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    await DeleteAsync(ctx, path, isLocal, ct);
+                }
+                catch (Exception e) when (e is not OperationCanceledException and not AuthRequiredException)
+                {
+                    ctx.Errors++;
+                    Fail(path, $"Não foi possível apagar: {e.Message}");
+                }
+                ctx.SaveEvery(20);
+            }
+        }
+        finally
+        {
+            // Também ao pausar ou cancelar: o que já foi feito não é refeito.
+            state.Save();
         }
 
-        // Fase 2: exclusões, de filhos para pais.
-        if (pendingDeletes.Count > 0) ctx.Phase = SyncPhase.Deleting;
-        Emit(ctx, force: true);
-        foreach (var (path, isLocal) in pendingDeletes.OrderByDescending(d => d.Path, StringComparer.Ordinal))
-        {
-            ct.ThrowIfCancellationRequested();
-            try
-            {
-                await DeleteAsync(ctx, path, isLocal, ct);
-            }
-            catch (Exception e) when (e is not OperationCanceledException and not AuthRequiredException)
-            {
-                ctx.Errors++;
-                Fail(path, $"Não foi possível apagar: {e.Message}");
-            }
-            ctx.SaveEvery(20);
-        }
-
-        state.Save();
         Emit(ctx, force: true);
         return new SyncSummary(ctx.Uploaded, ctx.Downloaded, ctx.Deleted, ctx.Conflicts, ctx.Errors, blocked);
     }

@@ -17,6 +17,8 @@ Feito com [Avalonia](https://avaloniaui.net/) 12 e .NET 11, compilado com Native
 - **Exclusões seguras:** o que é apagado vai para a lixeira (do sistema ou do OneDrive), nunca é apagado de vez. Muitas exclusões de uma vez pedem confirmação.
 - **Ignorar arquivos e pastas** por nome, curinga (`*.log`) ou caminho. Já vem com as pastas de dependências e build mais comuns (`node_modules`, `dist`, `bin`, `obj`, `target`, `vendor`, `.venv`, `__pycache__`…).
 - **Andamento detalhado:** fase atual, progresso geral e do arquivo, velocidade, tempo restante, contadores e histórico com filtro de problemas.
+- **Selos no Nautilus:** verde para o que está sincronizado, cinza para o que não sincroniza (requer `python3-nautilus`; depois de instalar, rode `nautilus -q`).
+- **Pausar e retomar** pela janela ou pela bandeja; a pausa continua valendo depois de reiniciar o app.
 - **Aviso de nova versão:** quando há release nova no GitHub, aparece um botão para baixar.
 - **Fica na bandeja,** com status no ícone (sincronizando, erro) e sincronização automática a cada 5 minutos ou quando algo muda na pasta.
 
@@ -112,7 +114,7 @@ Se preferir usar o seu:
 - A cada rodada, as pastas selecionadas são listadas inteiras na nuvem. Com muitos milhares de arquivos isso fica lento.
 - O token fica em arquivo protegido, ainda não no chaveiro do sistema.
 - Nomes que diferem só em maiúsculas/minúsculas (permitidos no Linux, não no OneDrive) não são tratados.
-- O status não aparece no gerenciador de arquivos, só no app e na bandeja.
+- Os selos aparecem só no Nautilus. A pasta fica verde mesmo que algum arquivo dentro dela ainda esteja pendente.
 
 ## Licença
 

@@ -127,9 +127,9 @@
           <TextBlock Classes="hint" Text="{Binding BlockedText}" />
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="12,0,0,0">
-          <Button Classes="pill" Content="Restaurar" Command="{Binding RestoreDeletedCommand}" IsEnabled="{Binding IsIdle}"
+          <Button Classes="pill" Content="Restaurar" Command="{Binding RestoreDeletedCommand}" IsEnabled="{Binding CanSync}"
                   ToolTip.Tip="Traz os itens de volta do lado onde ainda existem" />
-          <Button Classes="pill danger" Content="Confirmar exclusões" Command="{Binding ConfirmDeletesCommand}" IsEnabled="{Binding IsIdle}"
+          <Button Classes="pill danger" Content="Confirmar exclusões" Command="{Binding ConfirmDeletesCommand}" IsEnabled="{Binding CanSync}"
                   ToolTip.Tip="Apaga também do outro lado (vai para a lixeira)" />
         </StackPanel>
       </Grid>
@@ -213,11 +213,12 @@
         <TextBlock Classes="label" Text="Sincronizar automaticamente" VerticalAlignment="Center" />
         <ToggleSwitch IsChecked="{Binding AutoSync}" VerticalAlignment="Center" />
       </StackPanel>
-      <Panel Grid.Column="2">
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+        <Button Classes="pill" Content="Pausar" Command="{Binding PauseCommand}" IsVisible="{Binding IsNotPaused}" />
+        <Button Classes="pill primary" Content="Retomar" Command="{Binding ResumeCommand}" IsVisible="{Binding IsPaused}" />
         <Button Classes="pill primary" Content="Sincronizar agora" Command="{Binding SyncNowCommand}"
-                IsVisible="{Binding IsIdle}" IsEnabled="{Binding IsSignedIn}" />
-        <Button Classes="pill" Content="Cancelar" Command="{Binding CancelSyncCommand}" IsVisible="{Binding IsSyncing}" />
-      </Panel>
+                IsVisible="{Binding CanSync}" />
+      </StackPanel>
     </Grid>
   </Grid>
   <!-- Itens ignorados (sobre a tela principal) -->

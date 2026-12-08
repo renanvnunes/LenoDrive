@@ -23,6 +23,10 @@ public sealed class IgnoreRules
         "vendor",
         // Mobile, C/C++, infraestrutura, geral
         ".dart_tool", "Pods", "DerivedData", "*.o", ".terraform", ".cache",
+        // Caches e builds de ferramentas
+        ".jest-cache", ".output", ".expo", ".cxx", ".pio", ".kotlin", "publish", "*/.vercel/output",
+        // Go instalado dentro do projeto
+        "*/.tools/go", "*/.tools/gopath", "*/.tools/cache",
     ];
 
     private readonly HashSet<string> _names = new(StringComparer.Ordinal);
