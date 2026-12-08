@@ -13,6 +13,8 @@ public sealed class IgnoreRules
     [
         // Histórico do git: leve entre máquinas com push/pull
         ".git",
+        // Ferramentas, caches e perfis locais do projeto
+        ".tools",
         // JavaScript / TypeScript
         "node_modules", ".next", ".nuxt", ".angular", ".turbo", ".parcel-cache", "coverage",
         // Saídas de build
@@ -27,8 +29,6 @@ public sealed class IgnoreRules
         ".dart_tool", "Pods", "DerivedData", "*.o", ".terraform", ".cache",
         // Caches e builds de ferramentas
         ".jest-cache", ".output", ".expo", ".cxx", ".pio", ".kotlin", "publish", "*/.vercel/output",
-        // Go instalado dentro do projeto
-        "*/.tools/go", "*/.tools/gopath", "*/.tools/cache",
     ];
 
     private readonly HashSet<string> _names = new(StringComparer.Ordinal);
