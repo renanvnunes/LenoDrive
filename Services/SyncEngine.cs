@@ -4,7 +4,7 @@ namespace LenoDrive.Services;
 public sealed record SyncSummary(int Uploaded, int Downloaded, int Deleted, int Conflicts, int Errors,
     IReadOnlyList<string> BlockedDeletes);
 
-public enum SyncPhase { ReadingCloud, ReadingLocal, Syncing, Deleting }
+public enum SyncPhase { ReadingCloud, ReadingLocal, Syncing, CreatingFolders, Transferring, Deleting }
 
 /// <summary>Retrato do andamento da rodada.</summary>
 /// <param name="Path">Arquivo sendo transferido (nulo fora de uma transferência).</param>
@@ -13,7 +13,14 @@ public enum SyncPhase { ReadingCloud, ReadingLocal, Syncing, Deleting }
 public sealed record SyncProgress(SyncPhase Phase, int CloudItems, int LocalItems, int Ignored,
     string? Path, bool Upload, long FileDone, long FileTotal,
     int Index, int Count, long BytesDone, long BytesTotal, long Transferred,
-    int Uploaded, int Downloaded, int Deleted, int Conflicts, int Errors, int Active);
+    int Uploaded, int Downloaded, int Deleted, int Conflicts, int Errors, int Active,
+    StepCount Folders, StepCount Files, StepCount Deletes);
+
+/// <summary>Quanto de uma etapa já foi feito.</summary>
+public readonly record struct StepCount(int Done, int Total)
+{
+    public int Left => Math.Max(0, Total - Done);
+}
 
 public enum LogKind { Info, Upload, Download, Delete, Conflict, Error }
 
@@ -191,6 +198,9 @@ public sealed class SyncEngine(GraphClient graph)
             pending.Add(path);
             ctx.Count++;
             ctx.BytesTotal += PlannedBytes(l, r, b);
+            if (IsDeletion(l, r, b)) ctx.DeletesTotal++;
+            else if (IsNewCloudFolder(l, r, b)) ctx.FoldersTotal++;
+            else if (IsFileTransfer(l, r, b)) ctx.FilesTotal++;
         }
         if (ctx.Count > 0) Info($"{ctx.Count} item(ns) para sincronizar.");
         ctx.Phase = SyncPhase.Syncing;
@@ -200,8 +210,10 @@ public sealed class SyncEngine(GraphClient graph)
         List<string> blocked = [];
         try
         {
-            // Fase 1: criações e atualizações. Primeiro, um por vez e de pais para filhos, o que depende
-            // de ordem (pastas, conflitos); depois, em paralelo, as transferências de arquivos.
+            // Fase 1: criações e atualizações. Primeiro, um por vez, o que depende de ordem (conflitos e
+            // o que é feito só no computador); depois, em paralelo, as pastas novas na nuvem (um nível
+            // por vez, para a pasta de cima já existir) e por fim as transferências de arquivos.
+            var folderPaths = new List<string>();
             var transfers = new List<string>();
 
             async Task ProcessAsync(string path, CancellationToken token)
@@ -226,8 +238,9 @@ public sealed class SyncEngine(GraphClient graph)
                     ctx.Errors++;
                     Fail(path, e.Message);
                 }
-                // Exclusões continuam pendentes até a fase 2.
+                // Exclusões continuam pendentes (e só contam como feitas) na fase 2.
                 if (pendingDeletes.Count == 0 || pendingDeletes[^1].Path != path) pending.Remove(path);
+                else ctx.Index--;
                 ctx.BytesBefore += planned;
                 ctx.Active.RemoveAll(t => t.Path == path);
                 if (planned > 0) Emit(ctx);
@@ -245,11 +258,37 @@ public sealed class SyncEngine(GraphClient graph)
                     transfers.Add(path);
                     continue;
                 }
+                if (IsNewCloudFolder(l, r, b))
+                {
+                    folderPaths.Add(path);
+                    continue;
+                }
                 await ProcessAsync(path, ct);
                 ctx.Active.Clear(); // a cópia em conflito é enviada com outro caminho
             }
 
-            await RunParallelAsync(transfers, ProcessAsync, ct);
+            if (folderPaths.Count > 0)
+            {
+                StartStep(ctx, SyncPhase.CreatingFolders, $"Criando {folderPaths.Count} pasta(s) na nuvem…");
+                foreach (var level in folderPaths.GroupBy(p => p.Count(c => c == '/')).OrderBy(g => g.Key))
+                    await RunParallelAsync([.. level], async (path, token) =>
+                    {
+                        await ProcessAsync(path, token);
+                        ctx.FoldersDone++;
+                        Emit(ctx);
+                    }, ct);
+            }
+
+            if (transfers.Count > 0)
+            {
+                StartStep(ctx, SyncPhase.Transferring, $"Transferindo {transfers.Count} arquivo(s)…");
+                await RunParallelAsync(transfers, async (path, token) =>
+                {
+                    await ProcessAsync(path, token);
+                    ctx.FilesDone++;
+                    Emit(ctx);
+                }, ct);
+            }
 
             // Proteção: muitas exclusões de uma vez costumam indicar algo errado. Só passa com confirmação.
             blocked = [];
@@ -262,14 +301,17 @@ public sealed class SyncEngine(GraphClient graph)
             }
 
             // Fase 2: exclusões, de filhos para pais.
-            if (pendingDeletes.Count > 0) ctx.Phase = SyncPhase.Deleting;
-            Emit(ctx, force: true);
+            ctx.DeletesTotal = pendingDeletes.Count;
+            if (pendingDeletes.Count > 0) StartStep(ctx, SyncPhase.Deleting, $"Apagando {pendingDeletes.Count} item(ns)…");
+            else Emit(ctx, force: true);
             // O OneDrive (e o Windows) não diferencia maiúsculas: renomear só a caixa não pode virar exclusão.
             var localNames = new HashSet<string>(local.Keys, StringComparer.OrdinalIgnoreCase);
             var remoteNames = new HashSet<string>(remote.Keys, StringComparer.OrdinalIgnoreCase);
             foreach (var (path, isLocal) in pendingDeletes.OrderByDescending(d => d.Path, StringComparer.Ordinal))
             {
                 ct.ThrowIfCancellationRequested();
+                ctx.Index++;
+                ctx.DeletesDone++;
                 var renamedCase = isLocal
                     ? OperatingSystem.IsWindows() && remoteNames.Contains(path)
                     : localNames.Contains(path);
@@ -302,6 +344,13 @@ public sealed class SyncEngine(GraphClient graph)
 
         Emit(ctx, force: true);
         return new SyncSummary(ctx.Uploaded, ctx.Downloaded, ctx.Deleted, ctx.Conflicts, ctx.Errors, blocked);
+    }
+
+    private void StartStep(RunContext ctx, SyncPhase phase, string message)
+    {
+        ctx.Phase = phase;
+        Info(message);
+        Emit(ctx, force: true);
     }
 
     /// <summary>
@@ -354,6 +403,17 @@ public sealed class SyncEngine(GraphClient graph)
         if (l is not null && r is not null) return localChanged != remoteChanged;
         if (l is not null) return b is null || localChanged;
         return r is not null && (b is null || remoteChanged);
+    }
+
+    private static bool IsNewCloudFolder(LocalItem? l, DriveItem? r, SyncEntry? b) =>
+        l is { IsFolder: true } && r is null && (b is null || Changes(l, r, b).Local);
+
+    /// <summary>Existia dos dois lados e agora sumiu de um, sem mudar no outro.</summary>
+    private static bool IsDeletion(LocalItem? l, DriveItem? r, SyncEntry? b)
+    {
+        if (b is null || (l is null) == (r is null)) return false;
+        var (localChanged, remoteChanged) = Changes(l, r, b);
+        return l is null ? !remoteChanged : !localChanged;
     }
 
     private static (bool Local, bool Remote) Changes(LocalItem? l, DriveItem? r, SyncEntry? b)
@@ -519,6 +579,7 @@ public sealed class SyncEngine(GraphClient graph)
         DriveItem item;
         if (l.IsFolder)
         {
+            Report(ctx, path, true, 0, 0);
             item = await graph.CreateFolderAsync(path, ct);
         }
         else
@@ -777,7 +838,9 @@ public sealed class SyncEngine(GraphClient graph)
         Progress?.Invoke(new SyncProgress(ctx.Phase, ctx.CloudItems, ctx.LocalItems, ctx.Ignored,
             shown?.Path, shown?.Upload ?? false, shown?.Done ?? 0, shown?.Total ?? 0,
             ctx.Index, ctx.Count, Math.Min(ctx.BytesBefore + current, ctx.BytesTotal), ctx.BytesTotal, ctx.Transferred,
-            ctx.Uploaded, ctx.Downloaded, ctx.Deleted, ctx.Conflicts, ctx.Errors, ctx.Active.Count));
+            ctx.Uploaded, ctx.Downloaded, ctx.Deleted, ctx.Conflicts, ctx.Errors, ctx.Active.Count,
+            new StepCount(ctx.FoldersDone, ctx.FoldersTotal), new StepCount(ctx.FilesDone, ctx.FilesTotal),
+            new StepCount(ctx.DeletesDone, ctx.DeletesTotal)));
     }
 
     private sealed class Transfer(string path, long planned)
@@ -799,6 +862,7 @@ public sealed class SyncEngine(GraphClient graph)
         public Dictionary<string, long> Planned { get; } = new(StringComparer.Ordinal);
         public int Uploaded, Downloaded, Deleted, Conflicts, Errors, Index, Count;
         public int CloudItems, LocalItems, Ignored;
+        public int FoldersDone, FoldersTotal, FilesDone, FilesTotal, DeletesDone, DeletesTotal;
         public long BytesBefore, BytesTotal, Transferred;
         public SyncPhase Phase;
 

@@ -28,7 +28,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
     private bool _restartRequested;
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly Stopwatch _elapsed = new();
-    private readonly Queue<(TimeSpan At, long Bytes)> _samples = new();
+    private readonly Queue<(TimeSpan At, long Bytes, int Items)> _samples = new();
     private SyncProgress? _last;
     private string _lastNotice = "";
     private UpdateInfo? _update;
@@ -123,6 +123,8 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
     [ObservableProperty] public partial string HeadlineText { get; set; } = "Aguardando sincronização";
     [ObservableProperty] public partial string DetailText { get; set; } = "";
     [ObservableProperty] public partial string TimingText { get; set; } = "";
+    /// <summary>O que ainda falta na rodada, por tipo.</summary>
+    [ObservableProperty] public partial string RemainingText { get; set; } = "";
     [ObservableProperty] public partial string FileText { get; set; } = "";
     [ObservableProperty] public partial string FileFolderText { get; set; } = "";
     [ObservableProperty] public partial string FileSizeText { get; set; } = "";
@@ -678,7 +680,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
                 : SyncStatus.Idle;
             _clock.Stop();
             _elapsed.Stop();
-            TimingText = "";
+            TimingText = RemainingText = "";
             if (IsPaused) ShowPaused(); // pausa pedida quando a rodada já estava terminando
         }
 
@@ -696,7 +698,7 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
         _samples.Clear();
         _elapsed.Restart();
         HeadlineText = "Sincronizando…";
-        DetailText = TimingText = "";
+        DetailText = TimingText = RemainingText = "";
         HasTransfer = false;
         IsOverallUnknown = true;
         OverallPercent = 0;
@@ -723,23 +725,40 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
         {
             SyncPhase.ReadingCloud => ("Lendo a nuvem…", $"{p.CloudItems} itens encontrados"),
             SyncPhase.ReadingLocal => ("Lendo a pasta local…", $"{p.LocalItems} itens no computador · {p.CloudItems} na nuvem"),
-            SyncPhase.Deleting => ("Aplicando exclusões…", ""),
-            _ => (p.Count == 0 ? "Conferindo…" : $"Sincronizando {Math.Max(1, p.Index)} de {p.Count}",
+            SyncPhase.CreatingFolders => ($"Criando pastas: {p.Folders.Done} de {p.Folders.Total}", ""),
+            SyncPhase.Transferring => ($"Transferindo arquivos: {p.Files.Done} de {p.Files.Total}",
+                p.BytesTotal > 0 ? $"{FormatSize.Of(p.BytesDone)} de {FormatSize.Of(p.BytesTotal)} · {OverallPercent:0}%" : ""),
+            SyncPhase.Deleting => ($"Apagando: {p.Deletes.Done} de {p.Deletes.Total}", ""),
+            _ => (p.Count == 0 ? "Conferindo…" : $"Preparando {p.Index} de {p.Count}",
                 p.BytesTotal > 0 ? $"{FormatSize.Of(p.BytesDone)} de {FormatSize.Of(p.BytesTotal)} · {OverallPercent:0}%" : ""),
         };
 
+        RemainingText = Remaining(p);
         HasTransfer = p.Path is not null;
         if (p.Path is not null)
         {
-            FileText = $"{(p.Upload ? "↑" : "↓")} {Path.GetFileName(p.Path)}";
+            var isFolder = p.Phase != SyncPhase.Transferring && p.FileTotal == 0;
+            FileText = $"{(p.Upload ? "↑" : "↓")} {Path.GetFileName(p.Path)}{(isFolder ? "/" : "")}";
             FileFolderText = ParentOf(p.Path) + (p.Active > 1 ? $" · mais {p.Active - 1} em paralelo" : "");
-            FileSizeText = $"{FormatSize.Of(p.FileDone)} de {FormatSize.Of(p.FileTotal)}";
-            ProgressPercent = p.FileTotal > 0 ? p.FileDone * 100.0 / p.FileTotal : 100;
+            FileSizeText = isFolder ? "pasta" : $"{FormatSize.Of(p.FileDone)} de {FormatSize.Of(p.FileTotal)}";
+            ProgressPercent = p.FileTotal > 0 ? p.FileDone * 100.0 / p.FileTotal : isFolder ? 0 : 100;
         }
-        StatusText = p.Phase == SyncPhase.Syncing && p.Count > 0 ? $"{HeadlineText} ({OverallPercent:0}%)" : HeadlineText;
+        StatusText = IsWorking(p.Phase) && p.Count > 0 ? $"{HeadlineText} ({OverallPercent:0}%)" : HeadlineText;
 
-        _samples.Enqueue((_elapsed.Elapsed, p.Transferred));
+        _samples.Enqueue((_elapsed.Elapsed, p.Transferred, p.Index));
         UpdateTiming();
+    }
+
+    private static bool IsWorking(SyncPhase phase) =>
+        phase is SyncPhase.Syncing or SyncPhase.CreatingFolders or SyncPhase.Transferring or SyncPhase.Deleting;
+
+    private static string Remaining(SyncProgress p)
+    {
+        var parts = new List<string>();
+        if (p.Folders.Left > 0) parts.Add($"{p.Folders.Left} pasta(s) a criar");
+        if (p.Files.Left > 0) parts.Add($"{p.Files.Left} arquivo(s) a transferir");
+        if (p.Deletes.Left > 0) parts.Add($"{p.Deletes.Left} item(ns) a apagar");
+        return parts.Count == 0 ? "" : "Faltam: " + string.Join(" · ", parts);
     }
 
     /// <summary>
@@ -764,9 +783,11 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
 
         while (_samples.Count > 1 && now - _samples.Peek().At > SpeedWindow)
             _samples.Dequeue();
-        if (_last is { Phase: SyncPhase.Syncing } p)
+        if (_last is { } p && IsWorking(p.Phase))
         {
-            var (at, bytes) = _samples.Count > 0 ? _samples.Peek() : (now, p.Transferred);
+            var (at, bytes, items) = _samples.Count > 0 ? _samples.Peek() : (now, p.Transferred, p.Index);
+            if ((now - at).TotalSeconds >= 1 && p.Index > items)
+                parts.Add($"{(p.Index - items) / (now - at).TotalSeconds:0.#} itens/s");
             if ((now - at).TotalSeconds >= 1 && p.Transferred > bytes)
                 parts.Add($"{FormatSize.Of((long)((p.Transferred - bytes) / (now - at).TotalSeconds))}/s");
 

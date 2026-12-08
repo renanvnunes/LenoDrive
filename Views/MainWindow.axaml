@@ -98,6 +98,9 @@
         <ProgressBar MinWidth="0" Maximum="100" Value="{Binding OverallPercent}"
                      IsIndeterminate="{Binding IsOverallUnknown}" IsVisible="{Binding IsSyncing}" />
 
+        <TextBlock Classes="hint" Text="{Binding RemainingText}" TextWrapping="Wrap"
+                   IsVisible="{Binding IsSyncing}" />
+
         <!-- Arquivo atual (o espaço fica reservado durante a rodada para o painel não pular) -->
         <Grid ColumnDefinitions="*,12,Auto,12,120" Height="32" IsVisible="{Binding IsSyncing}">
           <StackPanel VerticalAlignment="Center" IsVisible="{Binding HasTransfer}">
