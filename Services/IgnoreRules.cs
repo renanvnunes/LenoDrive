@@ -18,7 +18,7 @@ public sealed class IgnoreRules
         // JavaScript / TypeScript
         "node_modules", ".next", ".nuxt", ".angular", ".turbo", ".parcel-cache", "coverage",
         // Saídas de build
-        "dist", "build", "out",
+        "dist", "out", "*/app/build",
         // .NET, Java/Kotlin, Rust
         "bin", "obj", ".vs", "target", ".gradle", "*.class",
         // Python
