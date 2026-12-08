@@ -49,6 +49,16 @@
     <Setter Property="Margin" Value="0,0,18,0" />
   </Style>
 
+  <!-- Tudo que é clicável (botões, caixas, chaves e setas da árvore) usa a mãozinha -->
+  <Style Selector=":is(Button)">
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+
+  <!-- Linhas de lista com cantos arredondados -->
+  <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="CornerRadius" Value="9" />
+  </Style>
+
   <!-- Contadores clicáveis -->
   <Style Selector="Button.counter">
     <Setter Property="FontSize" Value="12" />
