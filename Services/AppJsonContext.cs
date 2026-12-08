@@ -17,5 +17,6 @@ namespace LenoDrive.Services;
 [JsonSerializable(typeof(UploadSessionRequest))]
 [JsonSerializable(typeof(CreateFolderRequest))]
 [JsonSerializable(typeof(PatchFileSystemInfo))]
+[JsonSerializable(typeof(MoveRequest))]
 [JsonSerializable(typeof(GraphErrorResponse))]
 public sealed partial class AppJsonContext : JsonSerializerContext;

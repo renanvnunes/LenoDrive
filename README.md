@@ -13,6 +13,7 @@ Feito com [Avalonia](https://avaloniaui.net/) 12 e .NET 11, compilado com Native
 - **Login com a conta Microsoft** pelo navegador. O app nunca vê a sua senha.
 - **Sincronização bidirecional:** o que muda no computador sobe, o que muda na nuvem desce.
 - **Escolha o que sincronizar:** a pasta local e quais pastas da nuvem entram. Arquivos soltos na raiz também sincronizam.
+- **Mover e renomear sem reenviar:** o arquivo é movido do outro lado, sem transferir o conteúdo.
 - **Conflitos sem perda:** se o mesmo arquivo mudar nos dois lados, as duas versões ficam (a local é renomeada para `nome (conflito).ext`).
 - **Exclusões seguras:** o que é apagado vai para a lixeira (do sistema ou do OneDrive), nunca é apagado de vez. Muitas exclusões de uma vez pedem confirmação.
 - **Ignorar arquivos e pastas** por nome, curinga (`*.log`) ou caminho. Já vem com as pastas de dependências e build mais comuns e o histórico do git (`.git`, `node_modules`, `dist`, `bin`, `obj`, `target`, `vendor`, `.venv`, `__pycache__`…).

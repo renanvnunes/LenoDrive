@@ -123,6 +123,12 @@ public sealed class UploadSessionItem
     [JsonPropertyName("fileSystemInfo")] public FileSystemInfoFacet? FileSystemInfo { get; set; }
 }
 
+public sealed class MoveRequest
+{
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("parentReference")] public ParentReference ParentReference { get; set; } = new();
+}
+
 public sealed class PatchFileSystemInfo
 {
     [JsonPropertyName("fileSystemInfo")] public FileSystemInfoFacet FileSystemInfo { get; set; } = new();

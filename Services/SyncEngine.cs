@@ -27,12 +27,11 @@ public sealed record LogEntry(LogKind Kind, string Text, string Detail = "");
 /// - Mudou dos dois lados → se o conteúdo for igual, nada a fazer; senão o arquivo local
 ///   é renomeado para "nome (conflito).ext" e as duas versões são mantidas.
 /// - Apagado de um lado e modificado do outro → a modificação vence.
+/// - Arquivo movido ou renomeado de um lado → é movido do outro, sem transferir (ver <see cref="MoveDetector"/>).
 /// - Apagar localmente manda para a lixeira do sistema; apagar na nuvem manda para a lixeira do OneDrive.
 /// </summary>
 public sealed class SyncEngine(GraphClient graph)
 {
-    private sealed record LocalItem(bool IsFolder, long Size, long MtimeTicks);
-
     private const int MassDeleteThreshold = 100;
 
     public event Action<LogEntry>? Log;
@@ -156,6 +155,8 @@ public sealed class SyncEngine(GraphClient graph)
                 Emit(ctx);
             });
         ctx.LocalItems = local.Count;
+
+        await ApplyMovesAsync(ctx, local, ct);
 
         var paths = new SortedSet<string>(StringComparer.Ordinal);
         paths.UnionWith(local.Keys);
@@ -364,6 +365,74 @@ public sealed class SyncEngine(GraphClient graph)
             await PullAsync(ctx, path, r!, ct); // novo, ou modificado depois de apagado localmente
         else
             pendingDeletes.Add((path, false)); // apagado localmente
+    }
+
+    // ------------------------------------------------------------------ movidos
+
+    /// <summary>
+    /// Repete do outro lado o que foi movido e ajusta o retrato da rodada. O que falhar segue o caminho
+    /// normal (apagar e transferir).
+    /// </summary>
+    private async Task ApplyMovesAsync(RunContext ctx, Dictionary<string, LocalItem> local, CancellationToken ct)
+    {
+        var state = ctx.State.Entries;
+        var remote = ctx.Remote;
+        try
+        {
+            foreach (var (from, to) in MoveDetector.InCloud(state, local, remote))
+            {
+                ct.ThrowIfCancellationRequested();
+                var target = ctx.LocalPath(to);
+                if (File.Exists(target) || Directory.Exists(target)) continue;
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    File.Move(ctx.LocalPath(from), target);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    Info($"Não foi possível mover \"{from}\": {e.Message}");
+                    continue;
+                }
+                local[to] = local[from];
+                local.Remove(from);
+                // Mantém a versão antiga: se o conteúdo também mudou na nuvem, ele é baixado em seguida.
+                state[to] = state[from];
+                state.Remove(from);
+                Info($"Movido no computador: {from} → {to}");
+            }
+
+            var moves = await MoveDetector.InComputerAsync(state, local, remote, async path =>
+            {
+                try { return await QuickXorHash.ComputeFileAsync(ctx.LocalPath(path), ct); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+            });
+            foreach (var (from, to) in moves)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    await EnsureRemoteParentAsync(ctx, to, ct);
+                    var slash = to.LastIndexOf('/');
+                    var parentId = slash < 0 ? ctx.Cloud.RootId : remote[to[..slash]].Id;
+                    var item = await graph.MoveAsync(remote[from].Id, parentId, to[(slash + 1)..], ct);
+                    ctx.Cloud.Put(item);
+                    remote.Remove(from);
+                    remote[to] = item;
+                    state.Remove(from);
+                    Record(ctx, to, local[to], item);
+                    Info($"Movido na nuvem: {from} → {to}");
+                }
+                catch (Exception e) when (e is not OperationCanceledException and not AuthRequiredException)
+                {
+                    Info($"Não foi possível mover \"{from}\" na nuvem ({e.Message}); será reenviado.");
+                }
+            }
+        }
+        finally
+        {
+            ctx.State.Save();
+        }
     }
 
     // ------------------------------------------------------------------ ações

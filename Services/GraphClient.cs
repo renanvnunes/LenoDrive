@@ -158,6 +158,18 @@ public sealed class GraphClient(HttpClient http, AuthService auth)
         }
     }
 
+    /// <summary>Move ou renomeia um item, sem transferir o conteúdo. Falha se já houver outro no destino.</summary>
+    public async Task<DriveItem> MoveAsync(string itemId, string parentId, string name, CancellationToken ct)
+    {
+        var body = JsonSerializer.Serialize(new MoveRequest { Name = name, ParentReference = new ParentReference { Id = parentId } },
+            AppJsonContext.Default.MoveRequest);
+        using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Patch, $"{Base}/items/{itemId}?{Select}")
+        {
+            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+        }, ct);
+        return await ReadJsonAsync(response, AppJsonContext.Default.DriveItem, ct);
+    }
+
     /// <summary>Apaga um item (vai para a lixeira do OneDrive).</summary>
     public async Task DeleteAsync(string itemId, CancellationToken ct)
     {
