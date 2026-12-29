@@ -17,6 +17,7 @@ SYNCED = "lenodrive-synced"
 IGNORED = "lenodrive-ignored"
 SYNCING = "lenodrive-syncing"
 WAITING = "lenodrive-waiting"
+MARKER = ".leno-drive-ignore"  # IgnoreRules.Marker
 TICKS_AT_EPOCH = 621355968000000000  # ticks do .NET em 1970-01-01
 
 
@@ -122,6 +123,9 @@ class Snapshot:
         first = selected.count("/") + 1 if selected else 0
         for i in range(first, len(parts)):
             if self._temporary_or_invalid(parts[i]) or self._matches("/".join(parts[:i + 1])):
+                return IGNORED
+            # Pasta acima marcada: só o próprio marcador sincroniza.
+            if i and parts[i] != MARKER and os.path.isfile(os.path.join(self.root, *parts[:i], MARKER)):
                 return IGNORED
 
         if path in self.busy:
