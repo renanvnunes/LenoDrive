@@ -17,6 +17,7 @@ Feito com [Avalonia](https://avaloniaui.net/) 12 e .NET 11, compilado com Native
 - **Conflitos sem perda:** se o mesmo arquivo mudar nos dois lados, as duas versões ficam (a local é renomeada para `nome (conflito).ext`).
 - **Exclusões seguras:** o que é apagado vai para a lixeira (do sistema ou do OneDrive), nunca é apagado de vez. Muitas exclusões de uma vez pedem confirmação.
 - **Ignorar arquivos e pastas** por nome, curinga (`*.log`) ou caminho. Já vem com as pastas de dependências e build mais comuns e o histórico do git (`.git`, `node_modules`, `dist`, `bin`, `obj`, `target`, `vendor`, `.venv`, `__pycache__`…).
+- **Ignorar uma pasta inteira** criando nela um arquivo vazio `.leno-drive-ignore`. Só o marcador sincroniza, então basta criar em um computador. Apagar o marcador volta a sincronizar a pasta. Vale para pastas dentro das marcadas na árvore (não para a pasta raiz).
 - **Andamento detalhado:** fase atual, progresso geral e do arquivo, velocidade, tempo restante, contadores e histórico com filtro de problemas.
 - **Selos no Nautilus:** verde para o que está sincronizado, azul para o que está sincronizando, laranja (relógio) para o que está aguardando, cinza para o que não sincroniza (requer `python3-nautilus`; depois de instalar, rode `nautilus -q`).
 - **Sincronização incremental:** depois da primeira vez, só pede à nuvem o que mudou.

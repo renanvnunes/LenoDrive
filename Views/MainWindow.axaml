@@ -242,7 +242,7 @@
         <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,12">
           <TextBlock Classes="h1" Text="Itens ignorados" />
           <TextBlock Classes="hint"
-                     Text="Arquivos e pastas com estes nomes não são enviados nem baixados. Use * para curingas (*.log) ou um caminho (Documentos/rascunhos). Nada é apagado: o que já está na nuvem ou no computador continua lá." />
+                     Text="Arquivos e pastas com estes nomes não são enviados nem baixados. Use * para curingas (*.log) ou um caminho (Documentos/rascunhos). Para ignorar tudo dentro de uma pasta, crie nela um arquivo .leno-drive-ignore. Nada é apagado: o que já está na nuvem ou no computador continua lá." />
         </StackPanel>
         <Grid DockPanel.Dock="Top" ColumnDefinitions="*,8,Auto">
           <TextBox x:Name="PatternBox" Text="{Binding NewPattern}" PlaceholderText="Nome do arquivo ou pasta">

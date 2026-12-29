@@ -35,6 +35,10 @@ public sealed class IgnoreRules
         ".jest-cache", ".output", ".expo", ".cxx", ".pio", ".kotlin", "publish", "*/.vercel/output",
     ];
 
+    /// <summary>Arquivo que, dentro de uma pasta, faz todo o resto dela ser ignorado. Ele mesmo sincroniza.</summary>
+    public const string Marker = ".leno-drive-ignore";
+
+    private readonly HashSet<string> _marked = new(StringComparer.Ordinal);
     private readonly HashSet<string> _names = new(StringComparer.Ordinal);
     private readonly List<string> _wildcards = [];
     private readonly List<string> _paths = [];
@@ -55,13 +59,64 @@ public sealed class IgnoreRules
     /// <summary>O próprio item casa com alguma regra (não olha as pastas acima).</summary>
     public bool Matches(string path)
     {
-        var name = path[(path.LastIndexOf('/') + 1)..];
+        var slash = path.LastIndexOf('/');
+        var name = path[(slash + 1)..];
+        if (slash > 0 && name != Marker && _marked.Contains(path[..slash])) return true;
         if (_names.Contains(name)) return true;
         foreach (var w in _wildcards)
             if (FileSystemName.MatchesSimpleExpression(w, name, ignoreCase: false)) return true;
         foreach (var p in _paths)
             if (FileSystemName.MatchesSimpleExpression(p, path, ignoreCase: false)) return true;
         return false;
+    }
+
+    /// <summary>
+    /// Procura o marcador nas pastas sincronizadas, na nuvem e no computador. Vale o de qualquer lado; mas se
+    /// ele já tinha sincronizado e foi tirado de um lado onde a pasta continua existindo, a marca é desfeita.
+    /// </summary>
+    public void MarkFolders(string root, IReadOnlyList<string> folders, RemoteIndex cloud, SyncState state)
+    {
+        var inCloud = new HashSet<string>(StringComparer.Ordinal);
+        var inComputer = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var folder in folders)
+        {
+            if (cloud.Find(folder) is { IsFolder: true } item) ScanCloud(cloud, item.Id, folder, inCloud);
+            var dir = new DirectoryInfo(Path.Combine(root, folder));
+            if (dir.Exists) ScanComputer(dir, folder, inComputer);
+        }
+
+        foreach (var folder in inCloud.Union(inComputer))
+        {
+            var removed = state.Entries.ContainsKey($"{folder}/{Marker}")
+                          && (!inCloud.Contains(folder) && cloud.Find(folder) is { IsFolder: true }
+                              || !inComputer.Contains(folder) && Directory.Exists(Path.Combine(root, folder)));
+            if (!removed) _marked.Add(folder);
+        }
+    }
+
+    /// <summary>O caminho é uma pasta marcada, o marcador dela ou uma pasta que contém alguma.</summary>
+    public bool Protects(string path) =>
+        _marked.Any(m => m == path || path == $"{m}/{Marker}" || m.StartsWith(path + "/", StringComparison.Ordinal));
+
+    private void ScanCloud(RemoteIndex cloud, string id, string path, HashSet<string> found)
+    {
+        foreach (var child in cloud.Children(id))
+        {
+            if (child.IsFile && child.Name == Marker) found.Add(path);
+            else if (child.IsFolder && !Matches($"{path}/{child.Name}"))
+                ScanCloud(cloud, child.Id, $"{path}/{child.Name}", found);
+        }
+    }
+
+    private void ScanComputer(DirectoryInfo dir, string path, HashSet<string> found)
+    {
+        if (File.Exists(Path.Combine(dir.FullName, Marker))) found.Add(path);
+        List<DirectoryInfo> subs;
+        try { subs = dir.EnumerateDirectories().ToList(); }
+        catch (UnauthorizedAccessException) { return; }
+        foreach (var sub in subs)
+            if (sub.LinkTarget is null && !Matches($"{path}/{sub.Name}"))
+                ScanComputer(sub, $"{path}/{sub.Name}", found);
     }
 
     /// <summary>

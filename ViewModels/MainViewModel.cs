@@ -366,6 +366,8 @@ public partial class MainViewModel : ViewModelBase, IFolderTreeHost
             {
                 var index = RemoteIndex.Load();
                 await index.RefreshAsync(_graph, _ => { }, CancellationToken.None);
+                var root = Path.GetFullPath(_settings.LocalRoot);
+                rules.MarkFolders(root, folders, index, SyncState.Load(root));
                 return index.FindIgnored(folders, rules);
             });
             foreach (var (id, path, size, files) in found.OrderByDescending(f => f.Size))

@@ -94,11 +94,6 @@ public sealed class SyncEngine(GraphClient graph)
 
         var rules = new IgnoreRules(settings.IgnoredPatterns);
 
-        // Esquece o estado do que deixou de ser sincronizado ou passou a ser ignorado (os arquivos ficam).
-        foreach (var (key, entry) in state.Entries
-                     .Where(e => !InScope(e.Key, e.Value.IsFolder, folders) || rules.Excludes(e.Key, folders)).ToList())
-            state.Entries.Remove(key);
-
         var ctx = new RunContext(root, state);
         var ignored = new HashSet<string>(StringComparer.Ordinal);
         bool Skip(string path)
@@ -119,6 +114,13 @@ public sealed class SyncEngine(GraphClient graph)
             ctx.CloudItems = count;
             Emit(ctx);
         }, ct);
+
+        rules.MarkFolders(root, folders, index, state);
+
+        // Esquece o estado do que deixou de ser sincronizado ou passou a ser ignorado (os arquivos ficam).
+        foreach (var (key, entry) in state.Entries
+                     .Where(e => !InScope(e.Key, e.Value.IsFolder, folders) || rules.Excludes(e.Key, folders)).ToList())
+            state.Entries.Remove(key);
 
         // Arquivos soltos na raiz sempre sincronizam; pastas da raiz só se estiverem marcadas.
         foreach (var item in index.Children(index.RootId))
@@ -323,7 +325,7 @@ public sealed class SyncEngine(GraphClient graph)
                 }
                 try
                 {
-                    await DeleteAsync(ctx, path, isLocal, ct);
+                    await DeleteAsync(ctx, rules, path, isLocal, ct);
                 }
                 catch (Exception e) when (e is not OperationCanceledException and not AuthRequiredException)
                 {
@@ -628,8 +630,17 @@ public sealed class SyncEngine(GraphClient graph)
         Record(ctx, path, Stat(target)!, r);
     }
 
-    private async Task DeleteAsync(RunContext ctx, string path, bool isLocal, CancellationToken ct)
+    private async Task DeleteAsync(RunContext ctx, IgnoreRules rules, string path, bool isLocal, CancellationToken ct)
     {
+        // Pasta com marcador nunca é apagada daqui por causa da nuvem: o conteúdo ignorado só existe neste
+        // computador. Sem estado salvo, ela e o marcador voltam para a nuvem na próxima rodada.
+        if (isLocal && rules.Protects(path))
+        {
+            ctx.State.Entries.Remove(path);
+            Info($"\"{path}\" foi mantida: tem um {IgnoreRules.Marker}.");
+            return;
+        }
+
         // Não apaga uma pasta se algo dentro dela foi mantido nesta rodada.
         var prefix = path + "/";
         var hasLiveChildren = ctx.State.Entries.Keys.Any(k => k.StartsWith(prefix, StringComparison.Ordinal));
